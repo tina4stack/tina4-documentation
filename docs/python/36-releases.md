@@ -28,7 +28,7 @@
 
 **Python: dev-admin reports the server's own peak memory.** Without psutil it read `ru_maxrss`, which Linux starts at the parent's size at fork, so a server started by a large process reported that process's size as its peak. It now reads `VmHWM` (python#334).
 
-The accompanying CLI 3.8.116 gives each skills download its own limit (30 seconds with no data; `TINA4_SKILLS_STALL_TIMEOUT` overrides it) and downloads six files at a time. The whole install used to stop 60 seconds after it started, so `tina4 update` and `tina4 skills` failed on a slow connection. `tina4 init ruby` writes `gem "sqlite3", ">= 2.10.2"`.
+The accompanying CLI 3.8.116 gives each skills download its own limit (it fails after 30 seconds with no data) and downloads six files at a time. The whole install used to stop 60 seconds after it started, so `tina4 update` and `tina4 skills` failed on a slow connection. `tina4 init ruby` writes `gem "sqlite3", ">= 2.10.2"`.
 
 ## v3.13.165 (2026-11-22) - Tina4 on Windows, and a slow host keeps its port
 
