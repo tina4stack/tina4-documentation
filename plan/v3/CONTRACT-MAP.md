@@ -3,7 +3,7 @@
 > The living index that ties every audited feature to its machine-checked
 > contract, its decisions, and its proven-in-all-four status. This is the
 > backbone of a future formal Tina4 language specification.
-> **Last synced:** 2026-09-27 (70 fixtures, 408 invariants: 368 proven, 40 owed; `sqlite_path_contract.json` added for ADR-0086, proven 1/1, from `scripts/audit-contract-fixtures.py`. The two BROKEN rows the auditor reports in this session (`health_contract` body-keys, `pool_isolation_contract` exhaustion) are a checkout artefact only - the `main` fixtures name test cases renamed on the framework `v3` heads used here; they resolve against the matching PR heads. Full shipping-head lab verification remains pending.)
+> **Last synced:** 2026-11-30 (76 fixtures, 448 invariants: 393 proven, 55 owed, 0 broken, 6 cases carry a witness rule; from `scripts/audit-contract-fixtures.py` run against the framework `v3` heads and CLI `main`. Previously 7 BROKEN rows: six `metrics_contract` suites pointed at `src/metrics.rs`, which the CLI split into `src/metrics/` (now `src/metrics/mod.rs`), and `pool_isolation_contract` `pool-exhaustion-fails-closed` named a Python case renamed by ADR-0074 (restored to the shared name). Full shipping-head lab verification remains pending.)
 
 > **Adversarial re-audit started 2026-08-08:** a zero-skip live-lab migration
 > baseline still omitted contradictory public paths (generated code migration
