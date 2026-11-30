@@ -1486,14 +1486,12 @@ curl http://localhost:7145/health
 ```
 
 ```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 5,
-  "version": "3.0.0",
-  "framework": "tina4-php"
-}
+{"status": "ok", "uptime": 5.08, "framework": "tina4-php"}
 ```
+
+Production leaves `version` out of the body (it appears only with `TINA4_DEBUG=true`). The
+migration run above is the database check: `/health` is a liveness probe and never touches the
+database.
 
 ---
 

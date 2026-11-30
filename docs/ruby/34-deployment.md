@@ -284,47 +284,59 @@ docker compose down
 
 ## 5. Health Checks
 
-Production deployments need a health check endpoint. Load balancers, container orchestrators, and monitoring tools all rely on it to verify the app is running.
+Tina4 registers a liveness endpoint for you, so there is no route to write. It answers at
+`/__health` (move it with `TINA4_HEALTH_PATH`) and always at `/health` as well, so a probe
+written for either path keeps working.
 
-Create a health check route:
+```bash
+curl http://localhost:7147/health
+```
+
+In production (`TINA4_DEBUG=false`) the body is exactly:
+
+```json
+{"status": "ok", "uptime": 3600.25, "framework": "tina4-ruby"}
+```
+
+With `TINA4_DEBUG=true` it also carries `"version"`, the exact framework release. Production
+leaves it out because a version string only helps an attacker match your instance to published
+vulnerabilities. To check which release a container runs, ask the framework inside it (`my-app`
+is the container name):
+
+```bash
+docker exec my-app bundle exec ruby -e 'require "tina4/version"; puts Tina4::VERSION'
+```
+
+It is a **liveness** probe. It answers `200` whenever the process can serve and checks no
+database, cache or queue. That is deliberate: a failing liveness probe restarts the container,
+and a restart cannot fix a database outage. Docker, Kubernetes and load balancers read only the
+status code, never the body.
+
+Use it for:
+
+- **Docker `HEALTHCHECK`** and Compose `healthcheck:`
+- **Kubernetes liveness probes**
+- **Load balancer health checks** (AWS ALB, nginx upstream, HAProxy)
+- **Uptime monitors** (Uptime Robot, Pingdom, custom scripts)
+
+### A Readiness Route of Your Own
+
+A built-in readiness endpoint is not shipped yet. When you want traffic withdrawn while a
+dependency is down, add your own route on a separate path and point readiness probes at it:
 
 ```ruby
-Tina4::Router.get("/health") do |request, response|
-  db = Tina4.database
-  db_ok = false
-
+Tina4::Router.get("/ready") do |request, response|
   begin
-    db.fetch_one("SELECT 1")
-    db_ok = true
-  rescue => e
-    # Database is down
+    Tina4.database.fetch_one("SELECT 1")
+    response.json({ status: "ok" })
+  rescue StandardError
+    response.json({ status: "unavailable", database: "disconnected" }, 503)
   end
-
-  status = db_ok ? "ok" : "degraded"
-  status_code = db_ok ? 200 : 503
-
-  response.json({
-    status: status,
-    version: "1.0.0",
-    framework: "tina4-ruby",
-    database: db_ok ? "connected" : "disconnected",
-    ruby_version: RUBY_VERSION,
-    uptime_seconds: (Time.now - $start_time).to_i,
-    memory_mb: ((`ps -o rss= -p #{Process.pid}`.to_i) / 1024.0).round(1),
-    pid: Process.pid,
-    timestamp: Time.now.utc.iso8601
-  }, status_code)
 end
 ```
 
-This endpoint:
-
-- Returns `200` when everything is healthy
-- Returns `503` when the database is down (so the load balancer stops routing traffic)
-- Includes version information for deployment tracking
-- Runs fast (no heavy queries, no authentication)
-
-For graceful shutdown, create a `.broken` file in the project root to make the health check return a failure status. Wait for the load balancer to drain traffic, then restart the server.
+It answers `503` while the database is unreachable, so the load balancer stops routing to the
+instance without restarting it. Keep the version out of this body as well.
 
 ---
 
@@ -359,17 +371,14 @@ services:
 ### Graceful Restart Pattern
 
 ```bash
-# Signal the load balancer to stop routing traffic
-touch .broken
+# Take this instance out of the load balancer first. The built-in /health is a
+# liveness probe and never reports 503, so draining is the load balancer's job.
 
-# Wait for health checks to fail and traffic to drain
-sleep 30
-
-# Restart the application
+# Restart the application: SIGTERM drains in-flight requests before exit
 sudo systemctl restart tina4-app
 
-# Remove the signal file
-rm .broken
+# Put the instance back into the load balancer once /health answers 200
+curl -f http://localhost:7147/health
 ```
 
 ---
@@ -786,7 +795,7 @@ Deploy a Tina4 Ruby application using Docker.
    - Mounts volumes for data persistence
    - Sets environment variables for production
 
-3. Create a `/health` endpoint that checks database connectivity
+3. Add a `/ready` readiness route that checks database connectivity (section 5)
 
 4. Build, run, and verify:
 
@@ -797,8 +806,9 @@ docker compose build
 # Start
 docker compose up -d
 
-# Test health
+# Test liveness and readiness
 curl http://localhost:7147/health
+curl http://localhost:7147/ready
 
 # Test the app
 curl http://localhost:7147/api/products
@@ -814,7 +824,7 @@ docker compose down
 
 ## 14. Solution
 
-The server settings and the Dockerfile are shown in sections 3 and 4. The health check route is shown in section 5. Combine them in your project, then:
+The server settings and the Dockerfile are shown in sections 3 and 4. The readiness route is shown in section 5. Combine them in your project, then:
 
 ```bash
 docker compose up -d --build
@@ -830,16 +840,15 @@ docker compose up -d --build
 
 ```bash
 curl http://localhost:7147/health
+curl http://localhost:7147/ready
 ```
 
 ```json
-{
-  "status": "ok",
-  "version": "1.0.0",
-  "framework": "tina4-ruby",
-  "database": "connected",
-  "timestamp": "2026-03-22T14:30:00+00:00"
-}
+{"status": "ok", "uptime": 9.40, "framework": "tina4-ruby"}
+```
+
+```json
+{"status": "ok"}
 ```
 
 The app runs in production mode with Redis caching, persistent data volumes, a queue worker, automatic restarts, and health monitoring.

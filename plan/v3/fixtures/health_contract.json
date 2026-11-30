@@ -5,7 +5,8 @@
     "Feature 8. Health is consumed by something EXTERNAL - a Kubernetes httpGet",
     "probe, a load balancer, an uptime monitor - so the path, the JSON key set",
     "and the status code ARE the feature. Everything below was decided in",
-    "ADR-0016 and is covered by a real, no-mock test in the named suite.",
+    "ADR-0016, with the body's version key amended by ADR-0078, and is covered",
+    "by a real, no-mock test in the named suite.",
     "",
     "Kubernetes reads the STATUS CODE and never the body: HTTPGetAction has no",
     "body-matching field, and success is 200 <= code < 400. That is why the key",
@@ -14,18 +15,25 @@
     "scripts/audit-health-contract.py checks that every named suite exists and",
     "carries every named case, so this file cannot rot into a wish."
   ],
-  "version": 1,
+  "version": 2,
   "decided": "2026-07-31",
+  "amended": "2026-11-30",
   "body": {
     "keys": [
       "status",
-      "version",
       "uptime",
       "framework"
     ],
-    "note": "EXACTLY these four, in all four frameworks. No extras.",
+    "debug_keys": [
+      "status",
+      "uptime",
+      "framework",
+      "version"
+    ],
+    "note": "Outside debug EXACTLY the three production keys, in all four frameworks. In debug (each framework's existing dev-mode check: TINA4_DEBUG truthy, plus PHP's App development flag) the body adds version, the exact release version. No other key in either mode. ADR-0078 superseded the ADR-0016 four-key set.",
     "status": "ok",
     "uptime": "seconds, float, 2 decimal places",
+    "version": "debug only: the framework's resolved release version (App::$VERSION, tina4_python.__version__, Tina4::VERSION, TINA4_VERSION)",
     "framework": {
       "python": "tina4-python",
       "php": "tina4-php",
@@ -58,16 +66,19 @@
       ]
     },
     {
-      "id": "body-is-four-keys",
-      "adr": "ADR-0016",
-      "rule": "The body carries exactly status, version, uptime and framework. uptime is seconds as a float. Nothing else is added.",
-      "why": "It is a wire contract whose whole point is being identical in four frameworks, and Kubernetes never reads it, so every extra key is weight on a probe path for no consumer. Python carried errors/latest_error; once those stopped driving the status code they were diagnostics, and diagnostics belong on the dev dashboard, which still reads .broken.",
+      "id": "body-keys-by-mode",
+      "adr": "ADR-0078 (supersedes the ADR-0016 key set and ADR-0082 s6)",
+      "rule": "Outside debug the body carries exactly status, uptime and framework. In debug it carries those plus version, the exact release version. Nothing else is added in either mode. Both /health and the configured path answer the same body.",
+      "why": "A production probe has no consumer for the version: Kubernetes reads only the status code, and the image publish gate reads the version from the image's own resolver. Disclosing the exact release version to anyone who can reach the probe only helps an attacker match the instance to published vulnerabilities. ADR-0082 s6 kept the version on /health so the publish gate could read it; that gate now reads the resolver instead, so the reason is gone.",
       "suites": {
         "python": "tests/test_health_liveness.py",
+        "php": "tests/HealthCharacterisationTest.php",
+        "ruby": "spec/health_spec.rb",
         "nodejs": "test/health.test.ts"
       },
       "cases": [
-        "the body is exactly the four contract keys"
+        "the production body is exactly status uptime and framework",
+        "the debug body also carries the version"
       ]
     },
     {

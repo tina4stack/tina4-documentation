@@ -658,7 +658,7 @@ async def products(request, response):
 
 ### Health Endpoint <a href="#health" id="health"></a>
 
-Built-in at `/__health`, with `/health` always registered too. Returns `{"status": "ok", "version": "3.x.x", "uptime": 123.4, "framework": "tina4-python"}`. Configure the path with `TINA4_HEALTH_PATH`. It is a liveness probe: it reports on the process, never on a database or cache.
+Built-in at `/__health`, with `/health` always registered too. In production it returns `{"status": "ok", "uptime": 123.4, "framework": "tina4-python"}`; with `TINA4_DEBUG=true` the body also carries `"version"`, which production leaves out so the exact release cannot be matched to published vulnerabilities. Configure the path with `TINA4_HEALTH_PATH`. It is a liveness probe: it reports on the process, never on a database or cache.
 
 ### DI Container <a href="#container" id="container"></a>
 

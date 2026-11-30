@@ -299,7 +299,7 @@ The framework auto-provides `frond.js` in `src/public/js/` and keeps it in sync 
 
 ### `data/` -- Runtime Data
 
-SQLite databases live here by default (`data/app.db`). The `.broken/` subdirectory holds error marker files used by the health check. This entire directory belongs in `.gitignore`. Runtime data stays on the machine that runs the application.
+SQLite databases live here by default (`data/app.db`). The `.broken/` subdirectory holds error marker files the dev dashboard reads; they never change the health check. This entire directory belongs in `.gitignore`. Runtime data stays on the machine that runs the application.
 
 ### `logs/` -- Log Files
 
@@ -416,7 +416,7 @@ The framework locks down. Every diagnostic tool disappears:
 - **No debug overlay** -- responses ship clean
 - **Generic error pages** -- no stack traces, no source code, no query details reach the browser
 - **HTML minification** -- comments stripped, whitespace collapsed, 15-25% smaller output
-- **.broken files** -- unhandled exceptions create marker files in `data/.broken/` that flip the health check to `503 Service Unavailable`, triggering container restarts
+- **Health without the version** -- `/health` answers exactly `status`, `uptime` and `framework`; the release version is reported in debug only
 - **No Swagger UI** -- unless you force it on
 - **No dev dashboard** -- only available when `TINA4_DEBUG=true`
 - **No query logging** -- unless you enable it

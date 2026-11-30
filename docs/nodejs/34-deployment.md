@@ -310,53 +310,63 @@ heard of the thing you cached. Move the state to a shared store first.
 
 ## 6. Health Checks
 
-Production deployments need a health check endpoint. Load balancers, container orchestrators, and monitoring tools all rely on it to verify the app is running.
+Tina4 registers a liveness endpoint for you, so there is no route to write. It answers at
+`/__health` (move it with `TINA4_HEALTH_PATH`) and always at `/health` as well, so a probe
+written for either path keeps working.
 
-Create a health check route:
+```bash
+curl http://localhost:7148/health
+```
+
+In production (`TINA4_DEBUG=false`) the body is exactly:
+
+```json
+{"status": "ok", "uptime": 3600.25, "framework": "tina4-nodejs"}
+```
+
+With `TINA4_DEBUG=true` it also carries `"version"`, the exact framework release. Production
+leaves it out because a version string only helps an attacker match your instance to published
+vulnerabilities. To check which release a container runs, ask the framework inside it (`my-app`
+is the container name):
+
+```bash
+docker exec my-app node -e 'import("tina4-nodejs").then((m) => console.log(m.TINA4_VERSION))'
+```
+
+It is a **liveness** probe. It answers `200` whenever the process can serve and checks no
+database, cache or queue. That is deliberate: a failing liveness probe restarts the container,
+and a restart cannot fix a database outage. Docker, Kubernetes and load balancers read only the
+status code, never the body.
+
+Use it for:
+
+- **Docker `HEALTHCHECK`** and Compose `healthcheck:`
+- **Kubernetes liveness probes**
+- **Load balancer health checks** (AWS ALB, nginx upstream, HAProxy)
+- **Uptime monitors** (Uptime Robot, Pingdom, custom scripts)
+
+### A Readiness Route of Your Own
+
+A built-in readiness endpoint is not shipped yet. When you want traffic withdrawn while a
+dependency is down, add your own route on a separate path and point readiness probes at it:
 
 ```typescript
 import { Router } from "tina4-nodejs";
 import { Database } from "tina4-nodejs/orm";
 
-Router.get("/health", async (req, res) => {
-    let dbOk = false;
-
+Router.get("/ready", async (req, res) => {
     try {
         const db = await Database.getConnection();
         await db.fetchOne("SELECT 1");
-        dbOk = true;
-    } catch (e) {
-        // Database is down
+        return res.json({ status: "ok" });
+    } catch {
+        return res.status(503).json({ status: "unavailable", database: "disconnected" });
     }
-
-    const status = dbOk ? "ok" : "degraded";
-    const statusCode = dbOk ? 200 : 503;
-
-    return res.status(statusCode).json({
-        status,
-        version: "1.0.0",
-        database: dbOk ? "connected" : "disconnected",
-        timestamp: new Date().toISOString()
-    });
 });
 ```
 
-This endpoint:
-
-- Returns `200` when everything is healthy
-- Returns `503` when the database is down (so the load balancer stops routing traffic)
-- Includes version information for deployment tracking
-- Runs fast (no heavy queries, no authentication)
-
-### Broken File Check
-
-Tina4 watches for a `.broken` file in production. When the file exists, the health check returns `503`. A signal to the load balancer: stop sending traffic.
-
-```bash
-touch .broken          # Health check returns 503
-# Deploy new code...
-rm .broken             # Health check returns 200
-```
+It answers `503` while the database is unreachable, so the load balancer stops routing to the
+instance without restarting it. Keep the version out of this body as well.
 
 ---
 
@@ -645,9 +655,8 @@ set -e
 
 cd /var/www/my-app
 
-# Signal load balancer to stop sending traffic
-touch .broken
-sleep 5
+# Take this instance out of the load balancer first. The built-in /health is a
+# liveness probe and never reports 503, so draining is the load balancer's job.
 
 # Pull latest code
 git pull origin main
@@ -666,8 +675,7 @@ sudo systemctl restart tina4-app
 sleep 2
 curl -f http://localhost:7148/health
 
-# Re-enable traffic
-rm .broken
+# Put the instance back into the load balancer
 
 echo "Deployment complete"
 ```
@@ -855,7 +863,7 @@ Deploy a Tina4 Node.js application using Docker.
    - Mounts volumes for data persistence
    - Sets environment variables for production
 
-3. Create a `/health` endpoint that checks database connectivity
+3. Add a `/ready` readiness route that checks database connectivity (section 6)
 
 4. Build, run, and verify:
 
@@ -867,8 +875,9 @@ docker compose build
 # Start
 docker compose up -d
 
-# Test health
+# Test liveness and readiness
 curl http://localhost:7148/health
+curl http://localhost:7148/ready
 
 # Test the app
 curl http://localhost:7148/api/products
@@ -882,7 +891,7 @@ docker compose down
 
 ### Solution
 
-The Dockerfile and docker-compose.yml are shown in section 4. The health check route is shown in section 6. Combine them in your project, then:
+The Dockerfile and docker-compose.yml are shown in section 4. The readiness route is shown in section 6. Combine them in your project, then:
 
 ```bash
 tina4 build
@@ -898,15 +907,15 @@ docker compose up -d --build
 
 ```bash
 curl http://localhost:7148/health
+curl http://localhost:7148/ready
 ```
 
 ```json
-{
-  "status": "ok",
-  "version": "1.0.0",
-  "database": "connected",
-  "timestamp": "2026-03-22T14:30:00.000Z"
-}
+{"status": "ok", "uptime": 6.12, "framework": "tina4-nodejs"}
+```
+
+```json
+{"status": "ok"}
 ```
 
 The app runs in production mode with Redis caching, persistent data volumes, automatic restarts, and health monitoring.

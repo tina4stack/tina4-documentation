@@ -488,17 +488,23 @@ Tina4::Cache.flush
 
 ### Health Endpoint <a href="#health" id="health"></a>
 
-Tina4 registers `/health` automatically. No setup needed.
+Built in at `/__health` (set `TINA4_HEALTH_PATH` to move it), with `/health` always registered
+too. No setup needed.
 
 ```bash
 curl http://localhost:7147/health
 ```
 
 ```json
-{ "status": "ok", "uptime": 142, "version": "3.10.20" }
+{"status": "ok", "uptime": 142.37, "framework": "tina4-ruby"}
 ```
 
-The response includes framework version, uptime in seconds, and database connectivity when a `TINA4_DATABASE_URL` is configured. Use this endpoint for container liveness and readiness probes.
+That is the production body. With `TINA4_DEBUG=true` it also carries `"version"`; production
+leaves the exact release out so it cannot be matched to published vulnerabilities. It is a
+liveness probe: `200` whenever the process can answer, with no database, cache or queue check,
+so a dependency outage never restarts the container. For a readiness check that withdraws
+traffic while a dependency is down, add your own route on another path, such as `/ready`,
+that returns `503` on failure.
 
 ### DI Container <a href="#container" id="container"></a>
 

@@ -20,7 +20,7 @@ When you scaffold with `tina4 init`, Tina4 creates a SQLite database at `data/ap
 TINA4_DEBUG=true
 ```
 
-No explicit `TINA4_DATABASE_URL`? Tina4 defaults to `sqlite:///data/app.db`. The health check at `/health` shows `"database": "connected"` with zero configuration.
+No explicit `TINA4_DATABASE_URL`? Tina4 defaults to `sqlite:///data/app.db`, so a database is there with zero configuration.
 
 ### The SQLite Driver
 
@@ -122,23 +122,10 @@ Pooled connections are thread-safe. Each query is dispatched to the next availab
 
 ### Verifying the Connection
 
-After updating `.env`, restart the server and check:
-
-```bash
-curl http://localhost:7147/health
-```
-
-```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 3,
-  "version": "3.0.0",
-  "framework": "tina4-ruby"
-}
-```
-
-If the database is not reachable, you will see `"database": "disconnected"` with an error message.
+`/health` will not tell you: it is a liveness probe and never touches the database, so it
+answers `200` whether the database is reachable or not. Run a query instead. `tina4 migrate`
+opens the connection and fails loudly if it cannot, and in debug mode the SQL query runner on
+the dev dashboard (`/__dev`) runs `SELECT 1` against it.
 
 ---
 

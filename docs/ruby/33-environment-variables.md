@@ -36,7 +36,7 @@ This chapter lists every variable the Ruby framework reads, grouped by subsystem
 | `TINA4_ALLOW_LEGACY_ENV` | `false` | Bypass the v3.12 legacy-env startup guard. Intended for CI/migration scripts only. |
 | `TINA4_SUPPRESS` | `false` | Suppresses the startup banner. Useful for headless processes and CI runs. |
 | `TINA4_ENV_FILE` | `.env` | Path or filename of the dotenv file loaded at boot. Resolved against the project root when relative. |
-| `TINA4_HEALTH_PATH` | `/__health` | Health-check route mounted by `Tina4::Health`. The legacy `/health` path stays registered as an alias unless it's the configured value. |
+| `TINA4_HEALTH_PATH` | `/__health` | Liveness route mounted by `Tina4::Health`. The legacy `/health` path stays registered as an alias unless it's the configured value. The body is `{status, uptime, framework}`, plus `version` when `TINA4_DEBUG=true`. |
 
 ---
 

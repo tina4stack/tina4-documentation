@@ -193,13 +193,10 @@ curl http://localhost:7145/health
 ```
 
 ```json
-{
-  "status": "ok",
-  "uptime_seconds": 12,
-  "version": "3.2.2",
-  "framework": "tina4-php"
-}
+{"status": "ok", "uptime": 12.48, "framework": "tina4-php", "version": "3.x.x"}
 ```
+
+This server runs with `TINA4_DEBUG=true`, so the body includes `version`. In production (`TINA4_DEBUG=false`) the body is exactly `status`, `uptime` and `framework`: the exact release is left out so nobody can match your instance to published vulnerabilities.
 
 The server is running. Time to write code.
 
@@ -1194,7 +1191,7 @@ Or use the CLI flag: `tina4 serve --port 8080`.
 
 **Cause:** `TINA4_DEBUG=true` in production.
 
-**Fix:** Set `TINA4_DEBUG=false` in your production `.env`. This hides debug information, enables HTML minification, and activates `.broken` file health checks.
+**Fix:** Set `TINA4_DEBUG=false` in your production `.env`. This hides debug information, enables HTML minification, and drops the framework version from the `/health` body.
 
 
 </div>

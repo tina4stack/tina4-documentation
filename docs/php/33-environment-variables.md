@@ -35,7 +35,7 @@ This chapter lists every variable the PHP framework reads, grouped by subsystem.
 | `TINA4_TEMPLATE_ROUTING` | `on` | Auto-routing of Twig templates from `src/templates/`. Set to `off`, `false`, `0`, `no`, or `disabled` to require explicit `Router::get()` for every URL. |
 | `TINA4_ALLOW_LEGACY_ENV` | `false` | Bypass the v3.12 boot guard that rejects un-prefixed legacy env vars (`DATABASE_URL`, `SECRET`, `SMTP_HOST`, etc.). Use only in CI / migration scripts during the transition window. |
 | `TINA4_ENV_FILE` | `.env` | Alternate path for the dotenv file loaded at boot. Resolved relative to the project root unless absolute. Useful for per-environment files (e.g. `.env.production`) without symlinking. |
-| `TINA4_HEALTH_PATH` | `/health` | Path the built-in health-check route registers under. Set `/__health` to align with the v3 documented alias used by the other frameworks; the default keeps `/health` for back-compat with existing probes. |
+| `TINA4_HEALTH_PATH` | `/__health` | Path the built-in liveness route registers under. `/health` is always registered as well, so setting this adds a path and never removes one. The body is `{status, uptime, framework}`, plus `version` when `TINA4_DEBUG=true`. |
 
 ---
 

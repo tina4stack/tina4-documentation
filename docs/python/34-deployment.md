@@ -325,42 +325,61 @@ docker compose down
 
 ## 5. Health Checks
 
-Production deployments need a health check endpoint. Load balancers, container orchestrators, and monitoring tools all rely on it to verify the app is running.
+Tina4 registers a liveness endpoint for you, so there is no route to write. It answers at
+`/__health` (move it with `TINA4_HEALTH_PATH`) and always at `/health` as well, so a probe
+written for either path keeps working.
 
-Create a health check route:
-
-```python
-from datetime import datetime, timezone
-from tina4_python.core.router import get
-
-@get("/health")
-async def health_check(request, response):
-    db = Database.get_connection()
-    db_ok = False
-
-    try:
-        db.fetch_one("SELECT 1")
-        db_ok = True
-    except Exception:
-        pass
-
-    status = "ok" if db_ok else "degraded"
-    status_code = 200 if db_ok else 503
-
-    return response({
-        "status": status,
-        "version": "1.0.0",
-        "database": "connected" if db_ok else "disconnected",
-        "timestamp": datetime.now(timezone.utc).isoformat()
-    }, status_code)
+```bash
+curl http://localhost:7146/health
 ```
 
-This endpoint:
+In production (`TINA4_DEBUG=false`) the body is exactly:
 
-- Returns `200` when everything is healthy
-- Returns `503` when the database is down (so the load balancer stops routing traffic)
-- Includes version information for deployment tracking
-- Runs fast (no heavy queries, no authentication)
+```json
+{"status": "ok", "uptime": 3600.25, "framework": "tina4-python"}
+```
+
+With `TINA4_DEBUG=true` it also carries `"version"`, the exact framework release. Production
+leaves it out because a version string only helps an attacker match your instance to published
+vulnerabilities. To check which release a container runs, ask the framework inside it (`my-app`
+is the container name):
+
+```bash
+docker exec my-app python -c 'import tina4_python; print(tina4_python.__version__)'
+```
+
+It is a **liveness** probe. It answers `200` whenever the process can serve and checks no
+database, cache or queue. That is deliberate: a failing liveness probe restarts the container,
+and a restart cannot fix a database outage. Docker, Kubernetes and load balancers read only the
+status code, never the body.
+
+Use it for:
+
+- **Docker `HEALTHCHECK`** and Compose `healthcheck:`
+- **Kubernetes liveness probes**
+- **Load balancer health checks** (AWS ALB, nginx upstream, HAProxy)
+- **Uptime monitors** (Uptime Robot, Pingdom, custom scripts)
+
+### A Readiness Route of Your Own
+
+A built-in readiness endpoint is not shipped yet. When you want traffic withdrawn while a
+dependency is down, add your own route on a separate path and point readiness probes at it:
+
+```python
+from tina4_python.core.router import get
+from tina4_python.database import Database
+
+@get("/ready")
+async def ready(request, response):
+    try:
+        Database.get_connection().fetch_one("SELECT 1")
+        return response({"status": "ok"})
+    except Exception:
+        return response({"status": "unavailable", "database": "disconnected"}, 503)
+```
+
+It answers `503` while the database is unreachable, so the load balancer stops routing to the
+instance without restarting it. Keep the version out of this body as well.
 
 ---
 
@@ -783,7 +802,7 @@ Deploy a Tina4 Python application using Docker.
    - Mounts volumes for data persistence
    - Sets environment variables for production
 
-3. Create a `/health` endpoint that checks database connectivity
+3. Add a `/ready` readiness route that checks database connectivity (section 5)
 
 4. Build, run, and verify:
 
@@ -794,8 +813,9 @@ docker compose build
 # Start
 docker compose up -d
 
-# Test health
+# Test liveness and readiness
 curl http://localhost:7146/health
+curl http://localhost:7146/ready
 
 # Test the app
 curl http://localhost:7146/api/products
@@ -809,7 +829,7 @@ docker compose down
 
 ### Solution
 
-The Dockerfile and docker-compose.yml are shown in section 4. The health check route is shown in section 5. Combine them in your project, then:
+The Dockerfile and docker-compose.yml are shown in section 4. The readiness route is shown in section 5. Combine them in your project, then:
 
 ```bash
 docker compose up -d --build
@@ -823,15 +843,15 @@ docker compose up -d --build
 
 ```bash
 curl http://localhost:7146/health
+curl http://localhost:7146/ready
 ```
 
 ```json
-{
-  "status": "ok",
-  "version": "1.0.0",
-  "database": "connected",
-  "timestamp": "2026-03-22T14:30:00+00:00"
-}
+{"status": "ok", "uptime": 4.71, "framework": "tina4-python"}
+```
+
+```json
+{"status": "ok"}
 ```
 
 The app runs in production mode with persistent data volumes, automatic restarts, and health monitoring.
