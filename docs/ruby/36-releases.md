@@ -1,5 +1,51 @@
 # Release Notes
 
+## v3.13.167 (2026-11-30) - Each request keeps its own state, and an escaped path meets the same gate
+
+This is a security release. Seven advisories are fixed, and every fix is in each framework that had the fault. Upgrade all four.
+
+**PHP: the built-in server builds each request from that request's own bytes.** Under `tina4 serve` and `Tina4\Server`, `Request` was built before `$_SERVER` was refreshed. So a request with no query string took the previous request's `$request->queryString` and `$request->url`, and those could carry another user's token. The response cache keys on that URL, so the stale value could also be cached. WebSocket upgrades and messages never refreshed the superglobals, which meant a socket handler reading `$_COOKIE` or `$_SERVER` saw the last HTTP request's values. For JSON and form bodies, `$request->rawBody` was always empty, so a webhook signature couldn't be checked. PHP-FPM, Apache and `php -S` weren't affected (GHSA-cg87-jj4v-7xj7, high; php#382).
+
+**PHP: cookie names are matched literally.** The built-in server percent-decoded cookie names and let the last pair win. A cookie the browser knows as `%5F%5FHost-session` reached the app as `$_COOKIE['__Host-session']`, which defeats the `__Host-` and `__Secure-` guarantees. Names are never decoded now, the first of two cookies with the same name wins, `$_COOKIE` and `$request->cookies` share one parser, and the session lookup no longer falls back to `$_COOKIE`. `Response` no longer encodes cookie names either (GHSA-6j8p-j4p3-f8wh, medium; php#382).
+
+**PHP: a middleware that can't be found answers 500.** A route or global middleware that couldn't be found or called was skipped, and the request went through unguarded. It now fails closed. Before you upgrade, check your log for `Middleware not found` warnings: a misspelt middleware name will now stop every request on that route (GHSA-fm6f-3pqq-h36h, medium; php#382).
+
+**One route-matching rule in all four frameworks.** A route matches the path with every escape decoded except `%2F` and `%25`, and each parameter is decoded exactly once. Every gate that classifies a request uses that same decoded path:
+
+- `/f/a%2Fb` no longer reaches a two-segment route, `/admin%0A` no longer matches `/admin`, and `+` stays `+`.
+- PHP refuses `%00`. Every `/__dev` gate reads the path through `DevAdmin::gatePath()`, so an escaped spelling such as `/__d%65v` is refused exactly like `/__dev` (php#382, php#389).
+- Python matches on the raw path (ASGI `raw_path`, exposed as `request.raw_path`). Parameters that arrived still encoded on the built-in dev server are decoded now (python#339).
+- Ruby and Node.js decode the same way whichever server runs the app. A route with a non-ASCII or space segment is reachable (`/caf%C3%A9` reaches `/café`; Ruby's built-in server answered it with a 500), and a malformed escape in a parameter no longer answers 500. Node.js's `/__dev` gate and Ruby's `/__dev_reload` gate test the decoded path (ruby#197, nodejs#219).
+- Ruby and Node.js look up static files by their decoded name, with the traversal and dotfile checks on the decoded form. In Node.js, `%2e`, `%2F`, `%5C` and `sw%61gger` are refused exactly like their literal forms, and a file named `my file.pdf` is served at `/my%20file.pdf` instead of answering 404 (ruby#197, nodejs#221).
+
+(GHSA-7vj6-vpp6-r82q, low, for PHP and Python.)
+
+**The `Api` client stays on the request you asked for.**
+
+- **Headers.** A header value holding CR, LF or NUL, or a header name or method that isn't a token under RFC 9110, is refused in PHP and Ruby. In Ruby a CR or LF in a header name injected extra request headers, because Net::HTTP only checks values. A refused request returns the normal error result, sends nothing and never echoes the value (GHSA-wjrr-pmm8-x4h8, medium; php#383, ruby#194). Node.js always refused these, and now returns its normal error result instead of a rejected promise (nodejs#218).
+- **Redirects.** No framework follows a redirect from https to http now, and PHP, Ruby and Node.js won't follow a 307 or 308 that would carry a request body to another origin: the 3xx is returned to the caller. In PHP, every 301, 302 or 303 on a method other than GET or HEAD becomes a GET with no body, as it already did in Ruby and Node.js. Node.js's `download()` writes only a 2xx body (GHSA-9pmj-4fhx-wh27, low; python#339, php#383, ruby#194, nodejs#218).
+- **Errors.** In PHP a connection error names only `scheme://host[:port]`, never the URL's password or query string (GHSA-v3mv-7jrj-6v3r, low; php#383).
+
+**Cross-Site Request Forgery (CSRF) form tokens fail closed on the session.** A form token bound to a session is refused when the request's session can't be found or is a different one. An unbound token is refused on any request that has a session. Both used to pass. In PHP, `form_token()` bound the token to PHP's native session, which doesn't exist under `Tina4\Server`, so most tokens were unbound. It binds to the request's Tina4 session now, and `ResponseCache` no longer stores a page that starts a new session. Forms rendered with `form_token()` during a request work as before. **Upgrade:** in PHP, a form rendered before the upgrade is refused once, until the page is reloaded. Code that posts a hand-made form token must render the form in the request instead (in Ruby, the token can carry the session's id) (python#340, php#384, ruby#196, nodejs#220).
+
+**`/health` reports `version` only in debug.** The health endpoint (`/health`, `/__health`, `TINA4_HEALTH_PATH`) answers `{"status", "uptime", "framework"}` in production and adds `version` only with `TINA4_DEBUG=true`, as Python already did. If you need the version, read it from the framework: `\Tina4\App::$VERSION`, `Tina4::VERSION`, or `TINA4_VERSION` from `@tina4/core`. In Ruby and Node.js, `GET /__frond/live/{name}` answers an unknown name with a plain-text 404 instead of echoing the name back as HTML (ADR-0078; python#342, php#386, ruby#198, nodejs#223).
+
+**PHP: `Tina4\App` keeps the app's own error handler.** If the application installed an error handler before `Tina4\App` started, Tina4 used to replace it. Now that handler sees each error first, and a warning it handles (by returning `true`) no longer becomes a 500 (php#387).
+
+**The `Api` client respects the Content-Type you set.** An explicit content type wins. If there isn't one, a Content-Type configured on the client applies, and only then `application/json`. The default used to overwrite a configured header. In PHP, a header configured in another case, such as `content-type` or `authorization`, replaces the framework's own instead of going out as a second line. In Node.js, the headers handed to a custom `transport` hold one key per header name (python#341, php#385, ruby#195, nodejs#222).
+
+**PHP: graceful shutdown waits for requests in flight.** In fork-per-request mode, the Linux and macOS default, SIGTERM used to exit at once and leave each request running in an orphaned child, and Ctrl+C killed them mid-response. The server now waits for its request children for up to `TINA4_SHUTDOWN_TIMEOUT` (30 seconds by default), kills any still running, and exits 0. Pool mode (`TINA4_SERVE_WORKERS` above 1) drains the same way. A worker finishes the request it's serving, a connection that arrives during the drain is refused instead of accepted and reset, and a worker still running at the deadline is killed (ADR-0017; php#388, php#390).
+
+**Node.js: an idle keep-alive connection closes after `TINA4_REQUEST_TIMEOUT`.** node:http's own five-second default closed it whatever the setting said. It now follows the setting, as in Python, PHP and Ruby, and `0` leaves idle connections open (ADR-0068; nodejs#224).
+
+**Behaviour that changed.** Check these before you upgrade:
+
+- PHP under PHP-FPM decodes route parameters once, as `tina4 serve` already did. Under `tina4 serve`, `$request->path` is the raw path, as under PHP-FPM.
+- Under Ruby's built-in server, `request.path` and `PATH_INFO` are the raw path, as they already were under Puma.
+- In PHP, the protected `Api::attempt()` takes `?string $contentType = null`. A subclass that overrides it with a `string` default must update its signature.
+
+Every fix is held down by a real, no-mock test, each one seen to fail without the fix.
+
 ## v3.13.166 (2026-11-26) - A route's role check covers every method, and a URL never prints its password
 
 **A modifier on `any()` reaches every method (PHP, Node.js).** `any()` registers one route per HTTP method, but the call handed back a reference to a single route: GET in PHP, HEAD in Node.js. So `Router::any('/admin', $h)->role('admin')` refused a user token on GET and answered 200 on POST, PUT, PATCH and DELETE, and in Node.js an "admin only" `any()` route answered GET to anonymous callers and every method to any valid token. The modifier now applies to every route the call registered. In PHP that is `role()`, `can()`, `secure()`, `noAuth()`, `noCsrf()`, `cache()`, `noCache()` and `swagger()`. In Node.js it is `secure()`, `role()`, `can()`, `noAuth()`, `noCsrf()`, `cache()` and `middleware()`, through `RouteGroup.any`, static `Router.any`, top-level `any()` and `Router.add("ANY")`. `any()->noAuth()` and `any()->noCsrf()` now open all five methods, as written (in Node.js, CSRF still applies to the write methods). In Node.js a plain OPTIONS request to a secured `any()` route answers 401 or 403 (a CORS preflight still answers 204), and `any().middleware()` runs for every method. An app that relied on a modifier reaching only one method must check its `any()` routes (GHSA-v2m3-jwg5-vv65 for PHP, reported with a patch by Michael Smit, and GHSA-f82h-25x5-fq7g for Node.js, reported with a patch by Michael Smit, both high; php#379, nodejs#215).
