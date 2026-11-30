@@ -340,7 +340,7 @@ class RouteTest extends Test
 
         $body = json_decode($response->body, true);
         $this->assertEqual($body["status"], "ok", "Status should be 'ok'");
-        $this->assertNotNull($body["version"], "Should include version");
+        $this->assertEqual($body["framework"], "tina4-php", "Should name the framework");
     }
 
     public function testGetProducts()

@@ -623,31 +623,23 @@ Set `TINA4_CACHE_BACKEND=true` in `.env` to activate caching globally.
 
 ### Health Endpoint <a href="#health" id="health"></a>
 
-Tina4 exposes a built-in health check at `/health`. No setup required.
+Built in at `/__health` (set `TINA4_HEALTH_PATH` to move it), with `/health` always registered
+too. No setup needed.
 
 ```bash
-curl http://localhost:7146/health
+curl http://localhost:7145/health
 ```
 
 ```json
-{
-  "status": "ok",
-  "uptime": 142,
-  "memory_mb": 12.4,
-  "php": "8.3.0",
-  "tina4": "3.10.20"
-}
+{"status": "ok", "uptime": 142.37, "framework": "tina4-php"}
 ```
 
-Add custom checks by registering a `health.check` event listener.
-
-```php
-use Tina4\Events;
-
-Events::on("health.check", function (array &$report): void {
-    $report["db"] = \Tina4\Database\Database::getConnection()->ping() ? "ok" : "fail";
-});
-```
+That is the production body. With `TINA4_DEBUG=true` it also carries `"version"`; production
+leaves the exact release out so it cannot be matched to published vulnerabilities. It is a
+liveness probe: `200` whenever the process can answer, with no database, cache or queue check,
+so a dependency outage never restarts the container. For a readiness check that withdraws
+traffic while a dependency is down, add your own route on another path, such as `/ready`,
+that returns `503` on failure.
 
 ### DI Container <a href="#container" id="container"></a>
 

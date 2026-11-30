@@ -774,29 +774,23 @@ The cache key is the full request path. The store is in-memory by default. Set `
 
 ### Health Endpoint <a href="#health" id="health"></a>
 
-Tina4 exposes `/health` without any configuration. Point your load balancer or uptime monitor at it.
+Built in at `/__health` (set `TINA4_HEALTH_PATH` to move it), with `/health` always registered
+too. No setup needed.
 
 ```bash
 curl http://localhost:7148/health
 ```
 
 ```json
-{
-  "status": "ok",
-  "uptime": 3742,
-  "timestamp": "2026-04-03T08:00:00.000Z"
-}
+{"status": "ok", "uptime": 142.37, "framework": "tina4-nodejs"}
 ```
 
-Returns `200 OK` when the application is running. Returns `503 Service Unavailable` if a registered health check fails. Register custom checks in your app entry point:
-
-```typescript
-import { Health } from "tina4-nodejs";
-
-Health.register("database", async () => {
-    await db.fetch("SELECT 1");
-});
-```
+That is the production body. With `TINA4_DEBUG=true` it also carries `"version"`; production
+leaves the exact release out so it cannot be matched to published vulnerabilities. It is a
+liveness probe: `200` whenever the process can answer, with no database, cache or queue check,
+so a dependency outage never restarts the container. For a readiness check that withdraws
+traffic while a dependency is down, add your own route on another path, such as `/ready`,
+that returns `503` on failure.
 
 ### DI Container <a href="#container" id="container"></a>
 

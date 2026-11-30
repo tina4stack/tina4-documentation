@@ -230,14 +230,11 @@ curl http://localhost:7145/health
 ```
 
 ```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 5,
-  "version": "3.0.0",
-  "framework": "tina4-php"
-}
+{"status": "ok", "uptime": 5.02, "framework": "tina4-php"}
 ```
+
+That is the production body. The release version appears only with `TINA4_DEBUG=true` (see
+section 6).
 
 ### Adding Database Drivers
 
@@ -455,79 +452,63 @@ sudo systemctl restart php8.3-fpm
 
 ## 6. Health Check Endpoint
 
-Tina4 includes a built-in health check endpoint at `/health`:
+Tina4 registers a liveness endpoint for you, so there is no route to write. It answers at
+`/__health` (move it with `TINA4_HEALTH_PATH`) and always at `/health` as well, so a probe
+written for either path keeps working.
 
 ```bash
 curl http://localhost:7145/health
 ```
 
-```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 3600,
-  "version": "3.0.0",
-  "framework": "tina4-php"
-}
-```
-
-If the database is disconnected or the application is in a bad state, the health check returns a non-200 status:
+In production (`TINA4_DEBUG=false`) the body is exactly:
 
 ```json
-{
-  "status": "error",
-  "database": "disconnected",
-  "error": "Could not connect to database",
-  "uptime_seconds": 3600,
-  "version": "3.0.0",
-  "framework": "tina4-php"
-}
+{"status": "ok", "uptime": 3600.25, "framework": "tina4-php"}
 ```
 
-Use this endpoint for:
+With `TINA4_DEBUG=true` it also carries `"version"`, the exact framework release. Production
+leaves it out because a version string only helps an attacker match your instance to published
+vulnerabilities. To check which release a container runs, ask the framework inside it (`my-app`
+is the container name):
 
-- **Docker HEALTHCHECK** (shown in the Dockerfile above)
+```bash
+docker exec my-app php -r 'require "vendor/autoload.php"; echo \Tina4\App::$VERSION, PHP_EOL;'
+```
+
+It is a **liveness** probe. It answers `200` whenever the process can serve and checks no
+database, cache or queue. That is deliberate: a failing liveness probe restarts the container,
+and a restart cannot fix a database outage. Docker, Kubernetes and load balancers read only the
+status code, never the body.
+
+Use it for:
+
+- **Docker `HEALTHCHECK`** and Compose `healthcheck:`
+- **Kubernetes liveness probes**
 - **Load balancer health checks** (AWS ALB, nginx upstream, HAProxy)
-- **Monitoring tools** (Uptime Robot, Pingdom, custom scripts)
-- **Kubernetes liveness and readiness probes**
+- **Uptime monitors** (Uptime Robot, Pingdom, custom scripts)
 
-### Custom Health Checks
+### A Readiness Route of Your Own
 
-You can extend the health check to include your own checks:
+A built-in readiness endpoint is not shipped yet. When you want traffic withdrawn while a
+dependency is down, add your own route on a separate path and point readiness probes at it:
 
 ```php
 <?php
 use Tina4\Router;
+use Tina4\Database\Database;
 
-Router::get("/health/detailed", function ($request, $response) {
-    $checks = [
-        "database" => false,
-        "cache" => false,
-        "disk_space" => false
-    ];
-
-    // Check database
+Router::get("/ready", function ($request, $response) {
     try {
-        $product = new Product();
-        $product->select("count(*) as cnt");
-        $checks["database"] = true;
-    } catch (\Exception $e) {
-        // Database check failed
+        Database::getConnection()->fetchOne("SELECT 1");
+        return $response->json(["status" => "ok"]);
+    } catch (\Throwable $e) {
+        return $response->json(["status" => "unavailable", "database" => "disconnected"], 503);
     }
-
-    // Check disk space
-    $freeBytes = disk_free_space("/");
-    $checks["disk_space"] = $freeBytes > 100 * 1024 * 1024; // 100MB minimum
-
-    $allOk = !in_array(false, $checks);
-
-    return $response->json([
-        "status" => $allOk ? "ok" : "degraded",
-        "checks" => $checks,
-        "free_disk_mb" => round($freeBytes / 1024 / 1024)
-    ], $allOk ? 200 : 503);
 });
 ```
+
+It answers `503` while the database is unreachable, so the load balancer stops routing to the
+instance without restarting it. Keep the version out of this body as well.
 
 ---
 
@@ -946,13 +927,7 @@ TINA4_CORS_ORIGINS=https://yourdomain.com
 **Expected output for health check:**
 
 ```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 8,
-  "version": "3.0.0",
-  "framework": "tina4-php"
-}
+{"status": "ok", "uptime": 8.31, "framework": "tina4-php"}
 ```
 
 **Expected output for creating a product:**

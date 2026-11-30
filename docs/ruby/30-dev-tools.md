@@ -325,26 +325,22 @@ This panel solves the "it works on my machine" problem. Compare the System Info 
 
 ## 13. Health Check Endpoint
 
-The `/health` endpoint reports application status:
+The `/health` endpoint (and `/__health`, the default path) is a liveness probe: it says the
+process can serve.
 
 ```bash
 curl http://localhost:7147/health
 ```
 
 ```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 3600,
-  "version": "3.0.0",
-  "framework": "tina4-ruby",
-  "ruby_version": "3.3.0",
-  "memory_mb": 42.5,
-  "pid": 12345
-}
+{"status": "ok", "uptime": 3600.12, "framework": "tina4-ruby", "version": "3.x.x"}
 ```
 
-In production with `TINA4_DEBUG=false`, create a `.broken` file in the project root to make the health check return a failure status. This is useful for graceful shutdown: set the file, wait for the load balancer to stop sending traffic, then restart the server.
+With `TINA4_DEBUG=true`, as here, the body includes `version`. In production it is exactly
+`status`, `uptime` and `framework`, so the exact release cannot be matched to published
+vulnerabilities. It checks no database, cache or queue, and nothing you do to the filesystem
+makes it fail: it answers `200` whenever the process can answer. The system details (Ruby
+version, memory, database status) live on the dev dashboard, not on the probe.
 
 ---
 

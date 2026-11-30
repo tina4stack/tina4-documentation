@@ -103,20 +103,10 @@ Pooled connections are thread-safe. Each query is dispatched to the next availab
 
 ### Verifying the Connection
 
-Update `.env`. Restart. Check:
-
-```bash
-curl http://localhost:7145/health
-```
-
-```json
-{
-  "status": "ok",
-  "version": "3.0.0",
-  "uptime": 3.14,
-  "framework": "tina4-php"
-}
-```
+`/health` will not tell you: it is a liveness probe and never touches the database, so it
+answers `200` whether the database is reachable or not. Run a query instead. `tina4 migrate`
+opens the connection and fails loudly if it cannot, and in debug mode the SQL query runner on
+the dev dashboard (`/__dev`) runs `SELECT 1` against it.
 
 ---
 

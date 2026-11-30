@@ -292,7 +292,7 @@ class RouteTest(Test):
 
         body = json.loads(resp.body)
         assert_equal(body["status"], "ok", "Status should be 'ok'")
-        assert_not_none(body.get("version"), "Should include version")
+        assert_equal(body["framework"], "tina4-python", "Should name the framework")
 
     def test_get_products(self):
         resp = self.get("/api/products")

@@ -26,7 +26,7 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 | `TINA4_DEBUG` | `false` | Master debug toggle. Enables Swagger UI, dev dashboard, live reload, template dump filter, error overlay. Never set to `true` in production. |
 | `TINA4_SUPPRESS` | `false` | Suppresses the boot banner on startup. Useful for clean CI logs and embedded usage. |
 | `TINA4_ENV_FILE` | `.env` | Path to the dotenv file loaded at startup. Relative paths resolve from the project root. |
-| `TINA4_HEALTH_PATH` | `/__health` | Path for the built-in health endpoint. Legacy `/health` alias is also registered when this points at `/__health`. |
+| `TINA4_HEALTH_PATH` | `/__health` | Path for the built-in liveness endpoint. The legacy `/health` path is always registered as well. The body is `{status, uptime, framework}`, plus `version` when `TINA4_DEBUG=true`. |
 | `TINA4_NO_BROWSER` | `false` | Stops `tina4 serve` from opening your browser on every restart. |
 | `TINA4_NO_RELOAD` | `false` | Disables the dev hot-reload signal from the Rust CLI. Use when you want a stable server for debugging. |
 | `TINA4_PRODUCTION` | `false` | Forces production-mode startup (cluster mode, debug overlays disabled). Set automatically by `tina4 serve --production`. |

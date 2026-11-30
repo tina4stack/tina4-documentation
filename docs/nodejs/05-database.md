@@ -20,7 +20,7 @@ When you scaffold a project with `tina4 init`, Tina4 drops a SQLite database at 
 TINA4_DEBUG=true
 ```
 
-With no explicit `TINA4_DATABASE_URL`, Tina4 defaults to `sqlite:///data/app.db`. That is why the health check at `/health` shows `"database": "connected"` with zero configuration.
+With no explicit `TINA4_DATABASE_URL`, Tina4 defaults to `sqlite:///data/app.db`, so a database is there with zero configuration.
 
 SQLite support uses Node's built-in `node:sqlite` module (Node 22+). No native C++ addons are needed. No `node-gyp`. No platform-specific binaries. This is what makes Tina4 Node.js truly zero runtime dependencies -- even the database driver ships with Node itself.
 
@@ -126,19 +126,10 @@ Pooled connections are thread-safe. Each query is dispatched to the next availab
 
 ### Verifying the Connection
 
-```bash
-curl http://localhost:7148/health
-```
-
-```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 3,
-  "version": "3.10.3",
-  "framework": "tina4-nodejs"
-}
-```
+`/health` will not tell you: it is a liveness probe and never touches the database, so it
+answers `200` whether the database is reachable or not. Run a query instead. `tina4 migrate`
+opens the connection and fails loudly if it cannot, and in debug mode the SQL query runner on
+the dev dashboard (`/__dev`) runs `SELECT 1` against it.
 
 ---
 

@@ -195,14 +195,10 @@ curl http://localhost:7147/health
 ```
 
 ```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 12,
-  "version": "3.2.1",
-  "framework": "tina4-ruby"
-}
+{"status": "ok", "uptime": 12.48, "framework": "tina4-ruby", "version": "3.x.x"}
 ```
+
+This server runs with `TINA4_DEBUG=true`, so the body includes `version`. In production (`TINA4_DEBUG=false`) the body is exactly `status`, `uptime` and `framework`: the exact release is left out so nobody can match your instance to published vulnerabilities.
 
 Your project is alive.
 
@@ -1155,7 +1151,7 @@ Or: `tina4 serve --port 8080`.
 
 **Cause:** `TINA4_DEBUG=true` in production.
 
-**Fix:** Set `TINA4_DEBUG=false`. This hides debug information, enables HTML minification, and activates `.broken` file health checks.
+**Fix:** Set `TINA4_DEBUG=false`. This hides debug information, enables HTML minification, and drops the framework version from the `/health` body.
 
 
 </div>

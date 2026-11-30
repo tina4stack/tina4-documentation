@@ -362,7 +362,7 @@ Logs are written to `logs/app.log` and to stdout.
 http://localhost:7148/health
 ```
 
-Returns system status: database connectivity, uptime, and version. Your monitoring tools and load balancers hit this endpoint.
+A liveness probe: `200` whenever the process can serve, with `status`, `uptime` and `framework` in the body. With `TINA4_DEBUG=true` it also reports `version`; production leaves it out. It checks no database, so point monitoring tools and load balancers at it for liveness only.
 
 ---
 

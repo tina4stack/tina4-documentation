@@ -197,14 +197,10 @@ curl http://localhost:7148/health
 ```
 
 ```json
-{
-  "status": "ok",
-  "database": "connected",
-  "uptime_seconds": 12,
-  "version": "3.10.3",
-  "framework": "tina4-nodejs"
-}
+{"status": "ok", "uptime": 12.48, "framework": "tina4-nodejs", "version": "3.x.x"}
 ```
+
+This server runs with `TINA4_DEBUG=true`, so the body includes `version`. In production (`TINA4_DEBUG=false`) the body is exactly `status`, `uptime` and `framework`: the exact release is left out so nobody can match your instance to published vulnerabilities.
 
 Your project is alive.
 

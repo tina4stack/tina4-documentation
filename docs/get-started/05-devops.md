@@ -384,15 +384,22 @@ curl http://localhost:7145/__health
 ```
 
 ```json
-{"status": "ok"}
+{"status": "ok", "uptime": 42.17, "framework": "tina4-php"}
 ```
+
+That is the production body, the same three keys in every framework. With
+`TINA4_DEBUG=true` it also carries `"version"`; production leaves the exact release
+out so nobody can match your instance to published vulnerabilities.
 
 `/health` works too and always will. It is registered as a permanent alias, so a
 probe written years ago keeps working when someone sets a custom path.
 
-Point your load balancer, your Docker `HEALTHCHECK` and your Kubernetes
-readiness probe at `/__health`. Set `TINA4_HEALTH_PATH` if you need it somewhere
-else.
+It is a liveness probe: it answers `200` whenever the process can serve and checks no
+database, cache or queue, because a liveness failure restarts the container and a
+restart cannot fix a dependency. Point your load balancer, your Docker `HEALTHCHECK`
+and your Kubernetes liveness probe at `/__health`. Set `TINA4_HEALTH_PATH` if you need
+it somewhere else. For readiness, write your own route that returns `503` while a
+dependency is down.
 
 ## 6. Graceful Shutdown
 

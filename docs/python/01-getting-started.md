@@ -216,11 +216,11 @@ curl http://localhost:7146/health
 ```
 
 ```json
-{"status":"ok","version":"3.x.x","uptime":0.83,"framework":"tina4-python"}
+{"status":"ok","uptime":0.83,"framework":"tina4-python","version":"3.x.x"}
 ```
 
 `/health` and `/__health` both answer. It is a liveness probe for the process, so it reports
-no database or cache state.
+no database or cache state. This server runs with `TINA4_DEBUG=true`, so the body includes `version`. In production (`TINA4_DEBUG=false`) the body is exactly `status`, `uptime` and `framework`: the exact release is left out so nobody can match your instance to published vulnerabilities.
 
 Your Tina4 Python project is running.
 

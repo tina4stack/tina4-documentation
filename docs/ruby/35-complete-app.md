@@ -137,15 +137,17 @@ Running migrations...
   2 migrations applied
 ```
 
-Verify the database:
+Verify the server answers:
 
 ```bash
 curl http://localhost:7147/health
 ```
 
 ```json
-{"status": "ok", "database": "connected"}
+{"status": "ok", "uptime": 2.41, "framework": "tina4-ruby", "version": "3.x.x"}
 ```
+
+The migration output above is the database check. `/health` is a liveness probe: it confirms the server answers, never the database. In development (`TINA4_DEBUG=true`) the body also carries `version`.
 
 ---
 
@@ -962,8 +964,10 @@ curl http://localhost:7147/health
 ```
 
 ```json
-{"status": "ok", "version": "1.0.0", "database": "connected"}
+{"status": "ok", "uptime": 5.08, "framework": "tina4-ruby"}
 ```
+
+Production leaves `version` out of the body (it appears only with `TINA4_DEBUG=true`).
 
 TaskFlow runs in production. Authenticated APIs. Real-time WebSocket updates. Email notifications. Cached dashboard stats. Tested. Dockerized.
 
