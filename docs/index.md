@@ -63,14 +63,15 @@ A lightweight, read-only desktop reviewer that understands your Tina4 layout, le
 <a class="tp-cta" href="/download/code-viewer/">Download the Code Viewer →</a>
 :::
 
-## Current framework release: 3.13.166
+## Current framework release: 3.13.167
 
-Python, PHP, Ruby and Node.js are aligned on 3.13.166. A role or permission chained on an `any()`
-route now covers every method in PHP and Node.js (GHSA-v2m3-jwg5-vv65, GHSA-f82h-25x5-fq7g), and
-a bare `any()` route keeps writes behind a token in Python and Ruby. A database URL no longer prints
-its password in a log or an error (GHSA-h2mr-m3v3-cq8c). A failing seed file stops the run and says which one.
-The built-in server shuts down cleanly on Windows.
-[Read the release notes](/python/36-releases.md).
+Python, PHP, Ruby and Node.js are aligned on 3.13.167, a security release that fixes seven
+advisories. PHP's built-in server builds each request from its own bytes (GHSA-cg87-jj4v-7xj7),
+matches cookie names literally and fails closed on a missing middleware. All four frameworks match
+routes by one decoding rule, and every dev gate reads the same decoded path. The `Api` client
+refuses header injection and won't follow a redirect from https to http. Cross-Site Request
+Forgery (CSRF) tokens fail closed on the session, and a production `/health` no longer reports the
+version. [Read the release notes](/python/36-releases.md).
 
 
 
@@ -100,6 +101,8 @@ Read https://tina4.com/llms.txt and build me a REST API with a Todo model and JW
 No signup, no plugin. [llms.txt](/llms.txt) is a bootstrap protocol written for machines: it tells your assistant to drive the `tina4` CLI, generate the scaffold, and use the built-ins instead of inventing them. That last part is why the output runs.
 
 ## What's new
+
+**v3.13.167 (2026-11-30)** - A security release with seven advisories fixed. PHP's built-in server stops reusing the previous request's state, cookie names are matched literally, and a missing middleware answers 500. One route-matching rule runs in all four frameworks, and the `/__dev` gates read the decoded path. The `Api` client refuses header injection and unsafe redirects, CSRF tokens fail closed on the session, and `/health` reports the version only in debug. [full notes](/python/36-releases.md)
 
 **v3.13.166 (2026-11-26)** - A role, permission or middleware chained on `any()` reaches every method in PHP and Node.js, and a bare `any()` route keeps writes secure by default in Python and Ruby. A database URL never prints its password in a log or an error, whatever characters it holds. A failing seed file fails loud, and the built-in server shuts down gracefully on Windows. The CLI 3.8.116 fixes slow skills installs. [full notes](/python/36-releases.md)
 
