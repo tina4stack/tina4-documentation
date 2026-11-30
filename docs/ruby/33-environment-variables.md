@@ -30,7 +30,8 @@ This chapter lists every variable the Ruby framework reads, grouped by subsystem
 | `TINA4_NO_BROWSER` | `false` | Stops `tina4 serve` from opening your browser on every restart. Recommended during active development. |
 | `TINA4_NO_RELOAD` | `false` | Disables the dev hot-reload signal from the Rust CLI. Use when you want a stable server for debugging. |
 | `ENVIRONMENT` | _(none)_ | PaaS-style environment label. Read by tooling alongside `RACK_ENV`/`RUBY_ENV`. |
-| `TINA4_SHUTDOWN_TIMEOUT` | `10` | Seconds the supervisor waits for graceful shutdown before terminating workers. |
+| `TINA4_SHUTDOWN_TIMEOUT` | `30` | Seconds a graceful shutdown (SIGTERM or SIGINT) waits for in-flight requests before it force-closes them. Under Puma it becomes `force_shutdown_after`. An invalid or negative value warns and keeps 30. |
+| `TINA4_REQUEST_TIMEOUT` | `30` | Built-in server: seconds a client may stay silent. Partway through a request it gets 408; between two requests the idle keep-alive connection closes quietly. `0` switches the timer off. |
 | `TINA4_SUPERVISOR_URL` | _(derived from `TINA4_PORT` + 2000)_ | Override URL for the local Rust CLI supervisor used by the dev dashboard. |
 | `TINA4_TEMPLATE_ROUTING` | `on` | Controls automatic template-to-route binding. Set to `off`, `false`, `0`, `no`, or `disabled` to require explicit route declarations. |
 | `TINA4_ALLOW_LEGACY_ENV` | `false` | Bypass the v3.12 legacy-env startup guard. Intended for CI/migration scripts only. |

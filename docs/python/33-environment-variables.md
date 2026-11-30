@@ -32,6 +32,8 @@ This chapter lists every variable the Python framework reads, grouped by subsyst
 | `TINA4_OPEN_BROWSER` | `true` | Alternative flag, set to `false` to prevent the browser opening on start. |
 | `TINA4_NO_RELOAD` | `false` | Disables the dev hot-reload signal from the Rust CLI. Use when you want a stable server for debugging. |
 | `TINA4_DEV_POLL_INTERVAL` | `1.0` | Seconds between dev-mode mtime polls. Lower for faster reload, higher to reduce CPU. |
+| `TINA4_SHUTDOWN_TIMEOUT` | `30` | Seconds a graceful shutdown (SIGTERM or SIGINT) waits for in-flight requests before it force-closes them. Under uvicorn it becomes `timeout_graceful_shutdown`. An invalid value warns and keeps 30. |
+| `TINA4_REQUEST_TIMEOUT` | `30` | Built-in asyncio server: seconds a client may stay silent. Partway through a request it gets 408; between two requests the idle keep-alive connection closes quietly. `0` switches the timer off. |
 | `TINA4_PUBLIC_DIR` | `src/public` | Directory served as static files under `/`. |
 
 ---
