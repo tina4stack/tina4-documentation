@@ -63,13 +63,13 @@ A lightweight, read-only desktop reviewer that understands your Tina4 layout, le
 <a class="tp-cta" href="/download/code-viewer/">Download the Code Viewer →</a>
 :::
 
-## Current framework release: 3.13.165
+## Current framework release: 3.13.166
 
-Python, PHP, Ruby and Node.js are aligned on 3.13.165. The Node.js server no longer refuses a
-free port on a slow host, the known issue in 3.13.164. A run of the test suite on Windows found
-framework bugs that Linux could not see, and each one is fixed in every framework that had it:
-broken-import markers reach `/health`, database session handlers release their own connection,
-and Node starts `npm`, `npx` and `tina4.cmd`. The developer skills now say when they are out of date.
+Python, PHP, Ruby and Node.js are aligned on 3.13.166. A role or permission chained on an `any()`
+route now covers every method in PHP and Node.js (GHSA-v2m3-jwg5-vv65, GHSA-f82h-25x5-fq7g), and
+a bare `any()` route keeps writes behind a token in Python and Ruby. A database URL no longer prints
+its password in a log or an error (GHSA-h2mr-m3v3-cq8c). A failing seed file stops the run and says which one.
+The built-in server shuts down cleanly on Windows.
 [Read the release notes](/python/36-releases.md).
 
 
@@ -100,6 +100,8 @@ Read https://tina4.com/llms.txt and build me a REST API with a Todo model and JW
 No signup, no plugin. [llms.txt](/llms.txt) is a bootstrap protocol written for machines: it tells your assistant to drive the `tina4` CLI, generate the scaffold, and use the built-ins instead of inventing them. That last part is why the output runs.
 
 ## What's new
+
+**v3.13.166 (2026-11-24)** - A role, permission or middleware chained on `any()` reaches every method in PHP and Node.js, and a bare `any()` route keeps writes secure by default in Python and Ruby. A database URL never prints its password in a log or an error, whatever characters it holds. A failing seed file fails loud, and the built-in server shuts down gracefully on Windows. The CLI 3.8.116 fixes slow skills installs. [full notes](/python/36-releases.md)
 
 **v3.13.165 (2026-11-22)** - The Node.js server keeps a free port on a slow host. Windows fixes across all four frameworks: broken-import markers reach `/health`, session handlers release their own database connection, and Node loads from any path and starts `npm`, `npx` and `tina4.cmd` safely. `migrate:create` (Python) and the `generate migration` hints (Ruby) name things correctly, and the developer skills report when they are stale. [full notes](/python/36-releases.md)
 
