@@ -30,6 +30,8 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 | `TINA4_NO_BROWSER` | `false` | Stops `tina4 serve` from opening your browser on every restart. |
 | `TINA4_NO_RELOAD` | `false` | Disables the dev hot-reload signal from the Rust CLI. Use when you want a stable server for debugging. |
 | `TINA4_PRODUCTION` | `false` | Forces production-mode startup (cluster mode, debug overlays disabled). Set automatically by `tina4 serve --production`. |
+| `TINA4_SHUTDOWN_TIMEOUT` | `30` | Seconds a graceful shutdown (SIGTERM or SIGINT) waits for in-flight requests before it force-closes them. An invalid value warns and keeps 30. |
+| `TINA4_REQUEST_TIMEOUT` | `30` | Seconds a client may stay silent. Partway through a request it gets 408; between two requests the idle keep-alive connection closes quietly (node:http's `keepAliveTimeout`). `0` switches Tina4's timers off; node:http still gives an incomplete request head its own 60 seconds. |
 | `TINA4_ALLOW_LEGACY_ENV` | `false` | Bypass the v3.12 env-prefix guard. CI / migration scripts only, never enable in production. |
 
 ---

@@ -325,7 +325,7 @@ host used to hang the application with no error and no ceiling. When the timeout
 expires the message names the host, the port, the seconds elapsed and the
 variable, so you can act on it without reading a stack trace.
 
-### Limits that bound a hostile request, PHP, Python and Ruby built-in servers
+### Limits that bound a hostile request, built-in servers
 
 ```bash
 TINA4_REQUEST_TIMEOUT=30             # seconds of client silence; 0 disables
@@ -334,14 +334,15 @@ TINA4_MAX_UPLOAD_SIZE=10485760       # bytes; answers 413 past this
 TINA4_MAX_REQUEST_BODY=10485760      # PHP only: an extra ceiling on the declared length
 ```
 
-These apply wherever Tina4 parses HTTP itself, on a raw socket, with no server
-underneath to inherit limits from. That's PHP's built-in server, Ruby's
-built-in server, and Python's asyncio server, which runs whenever uvicorn and
-hypercorn aren't installed (the Docker image included). Node sits on
-`node:http`, which parses for it: headers get Node's own limits of 60 seconds
-and 16KB, and Tina4's body reader holds `TINA4_MAX_UPLOAD_SIZE`.
+These apply to every built-in server. PHP's, Ruby's and Python's asyncio
+server (which runs whenever uvicorn and hypercorn aren't installed, the Docker
+image included) parse HTTP themselves on a raw socket. Node sits on
+`node:http`, which parses for it, and Tina4 hands it the same settings:
+`TINA4_MAX_REQUEST_HEADER` is its header cap, `TINA4_REQUEST_TIMEOUT` sets its
+head and idle keep-alive timers, and Tina4's own body reader holds
+`TINA4_MAX_UPLOAD_SIZE` and answers a stalled body with 408.
 
-Trace an upload through one of those three servers. The header block will be
+Trace an upload through one of those servers. The header block will be
 refused with 431 the moment it passes its cap, before it's even complete. If
 the declared `Content-Length` is over `TINA4_MAX_UPLOAD_SIZE`, the answer will
 be 413 before one body byte is read. Otherwise the body will be read in small
@@ -350,7 +351,9 @@ it at the cap however the client framed or under-declared it. A
 `Content-Length` that isn't a plain number gets 400, and so does a second
 `Content-Length`, even one that agrees. A client that goes quiet halfway
 through a request gets 408. The server hands back the answer and closes, and
-the next connection won't notice a thing.
+the next connection won't notice a thing. Silence between two requests is
+different: that's an idle keep-alive connection, and it closes quietly after
+`TINA4_REQUEST_TIMEOUT`, with no answer, because there is no request to answer.
 
 The header cap matches what nginx and Apache allow. See ADR-0068 for the exact
 status codes and bodies.
