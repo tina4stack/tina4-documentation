@@ -36,7 +36,7 @@ Conventions:
 | ADR-0013 | [A CORS preflight carries Allow (RFC 9110 s9.3.7 conformance)](decisions/ADR-0013.md) | Accepted |
 | ADR-0014 | [A middleware's return value is the contract; response state is a legacy path](decisions/ADR-0014.md) (result-table clause superseded by ADR-0045) | Accepted |
 | ADR-0015 | [Route precedence - does a specific route beat a catch-all?](decisions/ADR-0015.md) | Accepted |
-| ADR-0016 | [Liveness is process-only; readiness is a separate endpoint](decisions/ADR-0016.md) (clauses superseded by ADR-0046) | Accepted |
+| ADR-0016 | [Liveness is process-only; readiness is a separate endpoint](decisions/ADR-0016.md) (clauses superseded by ADR-0046; the body's `version` key superseded by ADR-0078) | Accepted |
 | ADR-0017 | [Graceful shutdown - drain in-flight requests, bounded, exit 0](decisions/ADR-0017.md) (clauses superseded by ADR-0047) | Accepted |
 | ADR-0018 | [CORS denies by default, and never pairs the wildcard with credentials](decisions/ADR-0018.md) (enforcement clauses superseded by ADR-0048) | Accepted |
 | ADR-0019 | [The rate limiter keys on the socket peer, and middleware never opens a gate](decisions/ADR-0019.md) (clauses superseded by ADR-0049 and ADR-0050) | Accepted |
@@ -96,8 +96,9 @@ Conventions:
 | ADR-0075 | [Tina4 moves to MPL-2.0 with a Code Infinity commercial licence](decisions/ADR-0075.md) (legal review and contributor consent confirmed for this release) | Accepted |
 | ADR-0072 | [A Content-Type set with header() is the one Content-Type; settings are read when they are used](decisions/ADR-0072.md) (tina4-python#143, #144) | Accepted |
 | ADR-0077 | [Frond escapes by default; trusted output is a SafeString type only](decisions/ADR-0077.md) | Accepted |
+| ADR-0078 | [Every development-surface request passes one gate, and /health discloses the version only in debug](decisions/ADR-0078.md) (dev-surface hardening, 3.13.139; written down 2026-11-30 from the four implementing commits; one Host/same-origin/loopback-peer gate for every /__dev request, MCP and /__dev_reload, loopback bind restated from DEVADMIN-DEC-02, TINA4_API_KEY no longer unlocks /__dev, resolve-then-deny paths, real table names, no dot segments in template routes; health clause re-affirmed 2026-11-30 and supersedes ADR-0016's `version` key and ADR-0082 s6; gate clauses refined by ADR-0082 s3-s5 and ADR-0096; fixture `health_contract.json` `body-keys-by-mode`) | Accepted |
 | ADR-0084 | [Outbound HTTP refuses private/internal addresses by default (SSRF guard for the Api client and Web Push)](decisions/ADR-0084.md) (Feature F7; fixture `ssrf_guard_contract.json`; `TINA4_ALLOW_PRIVATE_REQUESTS`) | Accepted |
-| ADR-0082 | [Credentials and development endpoints retain explicit trust boundaries](decisions/ADR-0082.md) | Accepted; implementation verification pending |
+| ADR-0082 | [Credentials and development endpoints retain explicit trust boundaries](decisions/ADR-0082.md) (s6, the /health version, superseded by ADR-0078) | Accepted; implementation verification pending |
 | ADR-0083 | [The built-in GraphQL route is CSRF-safe and its fan-out is bounded](decisions/ADR-0083.md) (Sept 2026 audit F2/F4; fixture `graphql_transport_contract.json`; `TINA4_GRAPHQL_MAX_NODES`; all four frameworks) | Accepted |
 | ADR-0086 | [One SQLite database-path resolver across the four frameworks](decisions/ADR-0086.md) (fixture `sqlite_path_contract.json`; mode 0775 everywhere, drive-letter recognised on every OS, an escaping relative path is refused not silently created) | Accepted |
 | ADR-0080 | [The release is signed only over CI-verified bytes, and every install path verifies the published checksum](decisions/ADR-0080.md) (tina4 CLI signing pipeline, installers, `tina4 update`) | Accepted |
