@@ -101,7 +101,7 @@ No signup, no plugin. [llms.txt](/llms.txt) is a bootstrap protocol written for 
 
 ## What's new
 
-**v3.13.166 (2026-11-24)** - A role, permission or middleware chained on `any()` reaches every method in PHP and Node.js, and a bare `any()` route keeps writes secure by default in Python and Ruby. A database URL never prints its password in a log or an error, whatever characters it holds. A failing seed file fails loud, and the built-in server shuts down gracefully on Windows. The CLI 3.8.116 fixes slow skills installs. [full notes](/python/36-releases.md)
+**v3.13.166 (2026-11-26)** - A role, permission or middleware chained on `any()` reaches every method in PHP and Node.js, and a bare `any()` route keeps writes secure by default in Python and Ruby. A database URL never prints its password in a log or an error, whatever characters it holds. A failing seed file fails loud, and the built-in server shuts down gracefully on Windows. The CLI 3.8.116 fixes slow skills installs. [full notes](/python/36-releases.md)
 
 **v3.13.165 (2026-11-22)** - The Node.js server keeps a free port on a slow host. Windows fixes across all four frameworks: broken-import markers reach `/health`, session handlers release their own database connection, and Node loads from any path and starts `npm`, `npx` and `tina4.cmd` safely. `migrate:create` (Python) and the `generate migration` hints (Ruby) name things correctly, and the developer skills report when they are stale. [full notes](/python/36-releases.md)
 
