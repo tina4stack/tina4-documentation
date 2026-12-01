@@ -1,5 +1,27 @@
 # Release Notes
 
+## v3.13.168 (2026-12-01) - PHP only: one request can't stop `tina4 serve`
+
+**PHP only.** This is a security release with two advisories fixed. Both faults sit in the socket server behind `tina4 serve` and the official `tina4stack/tina4-php` Docker image, so rebuild any image based on it. PHP-FPM, Apache and `php -S` weren't affected. Python, Ruby and Node.js stay at v3.13.167.
+
+**A bad request no longer stops the server.** The socket server parses each request in its own process before it hands it off. If parsing threw, the exception unwound out of the accept loop and ended the server for every client. Each connection now has its own safety net: the failure is logged without the request body, that connection gets a 500 and is closed, and the server keeps serving. In a forked request child, only that child ends (GHSA-q36h-qvr9-vgj4, high; php#392).
+
+**Too many fields follows php.ini, as under PHP-FPM.** A query string or form body with more fields than `max_input_vars` keeps the first `max_input_vars` fields, logs PHP's "Input variables exceeded" warning through `Tina4\Log`, and the request runs. To accept more fields, raise `max_input_vars` in php.ini (php#395).
+
+**A NUL byte parses as `%00`.** A raw NUL byte in a query string or form body now parses like `%00` on every PHP version. PHP 8.6 makes `parse_str()` throw on one, and PHP 8.2 to 8.5 silently dropped everything after it. The dev-admin file endpoints refuse a path holding a NUL byte. Before, PHP 8.2 to 8.5 trimmed a trailing NUL and the endpoint acted on the file it named (php#392).
+
+**One WebSocket frame can't hang the server.** `WebSocket::decodeFrame()` read a frame's 64-bit length as signed and had no size limit. A frame that declares a length RFC 6455 forbids, or one past `TINA4_WS_MAX_FRAME_SIZE`, is refused before the server waits for its payload, and that connection is closed with a warning in the log. The default is 1 MiB, the same setting and default as Python (GHSA-xwww-f5w8-v9g9, high; php#397).
+
+**PHP 8.5 and 8.6.** No deprecated calls are left on the framework's own paths. Response headers are read with `http_get_last_response_headers()` on PHP 8.4 and later, `curl_close()` is gone, and the AMQP frame-end check no longer calls `ord()` on an empty string. CI runs the suite on PHP 8.2, 8.5 and 8.6, the last in both its non-thread-safe and thread-safe builds, and a deprecation on any of them fails the build. From PHP 8.6 the official `php:8.6-cli` image is the thread-safe build. `tina4 serve` forks a process per request and doesn't need it, and the non-thread-safe build is `php:8.6-nts` (php#392).
+
+**The `Api` and `AI` clients refuse a malformed chunk size.** A chunked response whose chunk size isn't 1 to 15 hex digits is refused with `ApiStreamError` or `AIHTTPError`, instead of being read as the end of the body or failing with a `TypeError` (php#392).
+
+**The demo app in the Docker image works again.** `/` and the shop pages answered 500, `/admin` answered 500 instead of redirecting to `/login`, and an unknown product answered 500 instead of 404. The image's CI gate now checks those pages answer, not just `/health` (php#393).
+
+**Behaviour that changed.** An app that sends WebSocket frames over 1 MiB must raise `TINA4_WS_MAX_FRAME_SIZE`.
+
+Every fix is held down by a real, no-mock test, each one seen to fail without the fix.
+
 ## v3.13.167 (2026-11-30) - Each request keeps its own state, and an escaped path meets the same gate
 
 This is a security release. Seven advisories are fixed, and every fix is in each framework that had the fault. Upgrade all four.
