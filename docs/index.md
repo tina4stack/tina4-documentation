@@ -63,15 +63,12 @@ A lightweight, read-only desktop reviewer that understands your Tina4 layout, le
 <a class="tp-cta" href="/download/code-viewer/">Download the Code Viewer →</a>
 :::
 
-## Current framework release: 3.13.167
+## Current framework release: 3.13.168
 
-Python, PHP, Ruby and Node.js are aligned on 3.13.167, a security release that fixes seven
-advisories. PHP's built-in server builds each request from its own bytes (GHSA-cg87-jj4v-7xj7),
-matches cookie names literally and fails closed on a missing middleware. All four frameworks match
-routes by one decoding rule, and every dev gate reads the same decoded path. The `Api` client
-refuses header injection and won't follow a redirect from https to http. Cross-Site Request
-Forgery (CSRF) tokens fail closed on the session, and a production `/health` no longer reports the
-version. [Read the release notes](/python/36-releases.md).
+PHP is on 3.13.168, a security release that fixes two advisories in the socket server behind
+`tina4 serve` and the official Docker image: one malformed request or WebSocket frame could stop
+or hang it (GHSA-q36h-qvr9-vgj4, GHSA-xwww-f5w8-v9g9). It also brings PHP 8.5 and 8.6 support.
+Python, Ruby and Node.js stay on 3.13.167. [Read the release notes](/php/36-releases.md).
 
 
 
@@ -101,6 +98,8 @@ Read https://tina4.com/llms.txt and build me a REST API with a Todo model and JW
 No signup, no plugin. [llms.txt](/llms.txt) is a bootstrap protocol written for machines: it tells your assistant to drive the `tina4` CLI, generate the scaffold, and use the built-ins instead of inventing them. That last part is why the output runs.
 
 ## What's new
+
+**v3.13.168 (2026-12-01)** - PHP only, a security release with two advisories fixed. One malformed request or WebSocket frame can no longer stop or hang `tina4 serve`, a form over `max_input_vars` behaves as it does under PHP-FPM, and PHP 8.5 and 8.6 are supported and tested. [full notes](/php/36-releases.md)
 
 **v3.13.167 (2026-11-30)** - A security release with seven advisories fixed. PHP's built-in server stops reusing the previous request's state, cookie names are matched literally, and a missing middleware answers 500. One route-matching rule runs in all four frameworks, and the `/__dev` gates read the decoded path. The `Api` client refuses header injection and unsafe redirects, CSRF tokens fail closed on the session, and `/health` reports the version only in debug. [full notes](/python/36-releases.md)
 
