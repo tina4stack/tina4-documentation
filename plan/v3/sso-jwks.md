@@ -33,7 +33,7 @@ Fixture: `plan/v3/fixtures/sso_jwks_contract.json`.
       `spec/sso_jwks_contract_spec.rb`, `test/ssoJwksContract.test.ts`; real loopback
       provider, real RSA/EC keys, real signatures, real file Sessions
 - [x] Red against `origin/v3` in all four (every case fails on the old refusal)
-- [x] Mutation-proved: Python 22, PHP 21, Ruby 21, Node 21 mutations, each red
+- [x] Mutation-proved: Python 22, PHP 21, Ruby 21, Node 21 mutations, each red (re-run after the module split)
 
 ## Bugs
 - [x] tina4-nodejs#230: `verify: jwks` refused, so Entra ID could not be used (all four)
@@ -41,6 +41,10 @@ Fixture: `plan/v3/fixtures/sso_jwks_contract.json`.
       Windows-only branch added, Linux path unchanged
 
 ## Commits
-- (filled in as the PRs land)
+- Python (tina4-python#348): `2a738003` feature + tests, `29cfd1e8` verification moved to `tina4_python/sso_jwks.py` (metrics ratchet)
+- PHP (tina4-php#401): `acefce0b` feature + tests, `7374b510` verification moved to `Tina4/JwksVerifier.php`, `32663c74` provider router finds its state by port (no new TINA4_TEST_* name)
+- Ruby (tina4-ruby#205): `0f1d098` feature + tests, `e32093c` verification moved to `lib/tina4/sso_jwks.rb`
+- Node (tina4-nodejs#242): `701f6f7` feature + tests, `a38de6e` verification moved to `packages/core/src/ssoJwks.ts`
+- Docs (tina4-documentation#232): `47be566` ADR-0114, fixture, plan, chapters
 
 ## Status: In Progress
