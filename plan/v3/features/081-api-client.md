@@ -73,6 +73,9 @@ transfer surface. `add_headers`, `set_basic_auth`, `set_bearer_token` are the mu
 - A result is `{http_code, body, headers, error}` (Python dict, PHP array, Node object) or an
   `APIResponse` OBJECT exposing `.status/.body/.headers/.error` (Ruby - AC-01). `http_code`/`.status`
   is null/0 on a transport failure with `error` set.
+- `body` is the parsed JSON, else the decoded UTF-8 text, else (a body that is not valid UTF-8, such
+  as an image) the raw bytes: Python `bytes`, Node `Buffer`, the byte string in PHP and Ruby. Same
+  for an error-status body (ADR-0109, tina4-nodejs#234).
 - `download` writes the body to disk and returns `path` (null on error, and no file is written);
   `upload` accepts a disk path or in-memory bytes and returns a clean error result on a missing file
   (never raising).
