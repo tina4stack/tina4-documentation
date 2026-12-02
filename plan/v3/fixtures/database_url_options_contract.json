@@ -1,0 +1,107 @@
+{
+  "_comment": [
+    "Database URL query options -- ADR-0113 (tina4-nodejs#229), Feature 4 decision 4.",
+    "Lab services: TINA4_TEST_PG_URL, TINA4_TEST_MYSQL_URL, TINA4_TEST_MSSQL_URL, TINA4_TEST_FIREBIRD_URL. No mocks.",
+    "Every case is proved red by mutation in each framework (break the parse or the provider mapping, watch it fail, restore)."
+  ],
+  "version": 1,
+  "decided": "2026-12-02",
+  "feature": 4,
+  "invariants": [
+    {
+      "id": "query-is-options-not-database",
+      "adr": "ADR-0113",
+      "rule": "For postgres, mysql, mssql and firebird URLs the query string is split off by the shared URL rule and exposed as `options` (key -> ordered list of values, percent-decoded once, `+` kept). It never appears in `database`. A malformed percent escape is refused without echoing the URL. Pure: no I/O.",
+      "why": "tina4-nodejs#229: `mssql://u:p@h/sales?encrypt=true` parsed `database` as `sales?encrypt=true`; postgres dropped the query.",
+      "suites": {
+        "python": "tests/test_database_url_options_contract.py",
+        "php": "tests/DatabaseUrlOptionsContractTest.php",
+        "ruby": "spec/database_url_options_contract_spec.rb",
+        "nodejs": "test/databaseUrlOptionsContract.test.ts"
+      },
+      "cases": [
+        "query_string_never_reaches_the_database_name",
+        "query_options_are_percent_decoded_in_order"
+      ]
+    },
+    {
+      "id": "unknown-option-refused",
+      "adr": "ADR-0113",
+      "rule": "A query key the selected provider does not honour, a key given more than once, or a value outside the allowed set raises the DatabaseUrl error before any connection is attempted. The message names the engine and the key, never the value.",
+      "why": "Feature 4 decision 4: options are never silently ignored. Option values can be secrets.",
+      "suites": {
+        "python": "tests/test_database_url_options_contract.py",
+        "php": "tests/DatabaseUrlOptionsContractTest.php",
+        "ruby": "spec/database_url_options_contract_spec.rb",
+        "nodejs": "test/databaseUrlOptionsContract.test.ts"
+      },
+      "cases": [
+        "unsupported_option_is_refused_without_echoing_its_value",
+        "repeated_option_is_refused"
+      ]
+    },
+    {
+      "id": "postgres-options-reach-the-server",
+      "adr": "ADR-0113",
+      "rule": "Against the real lab PostgreSQL (TLS off): `?application_name=<marker>` is what `current_setting('application_name')` returns on the new session; `?sslmode=require` refuses to connect; `?sslmode=disable` connects. A query `password=` (or host, hostaddr, port, dbname, user, passfile, service) is refused.",
+      "why": "Three of four frameworks dropped the query, so `sslmode=require` connected in plain text.",
+      "suites": {
+        "python": "tests/test_database_url_options_contract.py",
+        "php": "tests/DatabaseUrlOptionsContractTest.php",
+        "ruby": "spec/database_url_options_contract_spec.rb",
+        "nodejs": "test/databaseUrlOptionsContract.test.ts"
+      },
+      "cases": [
+        "postgres_application_name_reaches_the_server",
+        "postgres_sslmode_require_refuses_a_plaintext_server",
+        "postgres_endpoint_keys_in_query_are_refused"
+      ]
+    },
+    {
+      "id": "mysql-charset-reaches-the-server",
+      "adr": "ADR-0113",
+      "rule": "Against the real lab MySQL: `?charset=latin1` makes `@@character_set_client` read `latin1` on the new connection.",
+      "why": "All four dropped the MySQL query.",
+      "suites": {
+        "python": "tests/test_database_url_options_contract.py",
+        "php": "tests/DatabaseUrlOptionsContractTest.php",
+        "ruby": "spec/database_url_options_contract_spec.rb",
+        "nodejs": "test/databaseUrlOptionsContract.test.ts"
+      },
+      "cases": [
+        "mysql_charset_option_sets_the_connection_charset"
+      ]
+    },
+    {
+      "id": "mssql-encrypt-honoured-or-refused",
+      "adr": "ADR-0113",
+      "rule": "Against the real lab SQL Server: a URL with a query connects to the database named before the `?`. `?encrypt=true&trustServerCertificate=true` either connects with `sys.dm_exec_connections.encrypt_option = TRUE` (Node tedious, PHP ext-sqlsrv) or is refused before connecting with the FreeTDS message (Python pymssql, Ruby tiny_tds, PHP pdo_dblib). It never connects unencrypted.",
+      "why": "pymssql's encryption='require' was measured connecting unencrypted; tiny_tds and pdo_dblib have no per-connection TLS setting.",
+      "suites": {
+        "python": "tests/test_database_url_options_contract.py",
+        "php": "tests/DatabaseUrlOptionsContractTest.php",
+        "ruby": "spec/database_url_options_contract_spec.rb",
+        "nodejs": "test/databaseUrlOptionsContract.test.ts"
+      },
+      "cases": [
+        "mssql_database_name_excludes_the_query",
+        "mssql_encrypt_is_honoured_or_refused_never_ignored"
+      ]
+    },
+    {
+      "id": "firebird-unknown-option-refused",
+      "adr": "ADR-0113",
+      "rule": "Against the real lab Firebird: `?charset=` keeps working; any other key (except PHP's `driver`) is refused before connecting.",
+      "why": "Firebird read `charset` and silently dropped everything else.",
+      "suites": {
+        "python": "tests/test_database_url_options_contract.py",
+        "php": "tests/DatabaseUrlOptionsContractTest.php",
+        "ruby": "spec/database_url_options_contract_spec.rb",
+        "nodejs": "test/databaseUrlOptionsContract.test.ts"
+      },
+      "cases": [
+        "firebird_unknown_option_is_refused"
+      ]
+    }
+  ]
+}

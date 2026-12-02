@@ -24,6 +24,7 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 | `TINA4_PORT` | _(inherits `PORT`)_ | Explicit Tina4-specific port override. Takes precedence over `PORT` when both are set. |
 | `TINA4_HOST_NAME` | `localhost:7148` | Fully-qualified host used in generated absolute URLs (Swagger, OAuth redirects, emails). |
 | `TINA4_DEBUG` | `false` | Master debug toggle. Enables Swagger UI, dev dashboard, live reload, template dump filter, error overlay. Never set to `true` in production. |
+| `TINA4_STRICT_DISCOVER` | unset | Whether a file in `src/` that fails to load stops startup. Unset, startup stops outside debug (it exits naming the file) and carries on in debug, so a typo never kills the dev server. `true` makes a debug start strict too; `false` serves without the broken file, as before 3.13.169 (ADR-0112). |
 | `TINA4_SUPPRESS` | `false` | Suppresses the boot banner on startup. Useful for clean CI logs and embedded usage. |
 | `TINA4_ENV_FILE` | `.env` | Path to the dotenv file loaded at startup. Relative paths resolve from the project root. |
 | `TINA4_HEALTH_PATH` | `/__health` | Path for the built-in liveness endpoint. The legacy `/health` path is always registered as well. The body is `{status, uptime, framework}`, plus `version` when `TINA4_DEBUG=true`. |
@@ -60,6 +61,7 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 | `TINA4_DB_CACHE_TTL` | `30` | Query cache TTL in seconds when `TINA4_DB_CACHE=true`. |
 | `TINA4_DB_POOL` | `10` | Connection-pool size when `Database.create()` / `initDatabase()` get no `pool`. Connections open as they are needed. `0` uses a single connection, lent to one request at a time. SQLite always uses one connection. |
 | `TINA4_DB_POOL_TIMEOUT` | `30` | Seconds a request waits for a free database connection when every one is lent out. After that it fails with an error naming `TINA4_DB_POOL`. `0` or less waits forever. |
+| `TINA4_DB_RECONNECT_RETRY` | `true` | When the database connection drops, reconnect, replay the connect hooks, and run the failed statement once more. A statement is never re-run inside a transaction the server had open. Set `false` if each request keeps session state the hooks can't replay, such as row-level security set with `set_config` (ADR-0110). |
 | `TINA4_ORM_PLURAL_TABLE_NAMES` | `true` | When `true`, the ORM pluralises class names into table names (`User` → `users`). |
 | `TINA4_MONGO_FORCE_RAW` | _(off)_ | Forces the zero-dependency wire-protocol Mongo path even where a native driver is installed. A truthy value selects raw mode; leave unset to use the driver when present. |
 
@@ -222,6 +224,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 | `TINA4_WS_PORT` | `8080` | Default WebSocket server port when one isn't passed to the constructor. |
 | `TINA4_WS_BACKPLANE` | _(none)_ | Backplane type for multi-instance broadcasts. Options: `redis`, `nats`. |
 | `TINA4_WS_BACKPLANE_URL` | `redis://localhost:6379` (redis) / `nats://localhost:4222` (nats) | Connection URL for the chosen backplane. |
+| `TINA4_WS_MAX_FRAME_SIZE` | `1048576` | Largest WebSocket frame payload a server accepts, in bytes (1 MiB). A frame declaring more is refused on its header: a warning is logged and that connection is closed. |
 | `TINA4_SSE_HEARTBEAT` | `15` | Server-Sent Events (SSE) heartbeat interval in seconds. A comment frame is sent on this cadence to hold an idle connection open. Set `0` (or any non-positive value) to switch heartbeats off. |
 
 ---

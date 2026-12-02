@@ -24,6 +24,7 @@ This chapter lists every variable the Ruby framework reads, grouped by subsystem
 | `TINA4_PORT` | _(inherits `PORT`)_ | Explicit Tina4-specific port override. Takes precedence over `PORT` when both are set. |
 | `TINA4_HOST_NAME` | `localhost:7147` | Fully-qualified host used in generated absolute URLs (Swagger, OAuth redirects, emails). |
 | `TINA4_DEBUG` | `false` | Master debug toggle. Enables Swagger UI, dev dashboard, live reload, template dump filter, error overlay. Never set to `true` in production. |
+| `TINA4_STRICT_DISCOVER` | unset | Whether a file in `src/` that fails to load stops startup. Unset, startup stops outside debug (it exits naming the file) and carries on in debug, so a typo never kills the dev server. `true` makes a debug start strict too; `false` serves without the broken file, as before 3.13.169 (ADR-0112). |
 | `TINA4_ENV` | `development` | Runtime environment label. Values like `development`, `staging`, `production` control dev-only features. Falls back to `RACK_ENV` then `RUBY_ENV`. |
 | `RACK_ENV` | _(none)_ | Rack-standard environment label. Used if `TINA4_ENV` is unset. |
 | `RUBY_ENV` | _(none)_ | Ruby-ecosystem environment label. Used if `TINA4_ENV` and `RACK_ENV` are unset. |
@@ -76,6 +77,7 @@ This chapter lists every variable the Ruby framework reads, grouped by subsystem
 | `TINA4_ORM_PLURAL_TABLE_NAMES` | `true` | When `true`, the ORM pluralises class names into table names (`User` → `users`). Set `false` to keep them singular. |
 | `TINA4_DB_POOL` | `10` | Connection pool size used by `Tina4::Database.new(url, pool:)` when the caller doesn't pass `pool:` explicitly. Connections open as they are needed. `0` uses a single connection, lent to one thread at a time. |
 | `TINA4_DB_POOL_TIMEOUT` | `30` | Seconds a request waits for a free database connection when every one is lent out. After that it fails with an error naming `TINA4_DB_POOL`. `0` or less waits forever. |
+| `TINA4_DB_RECONNECT_RETRY` | `true` | When the database connection drops, reconnect, replay the connect hooks, and run the failed statement once more. A statement is never re-run inside a transaction the server had open. Set `false` if each request keeps session state the hooks can't replay, such as row-level security set with `set_config` (ADR-0110). |
 
 ---
 
@@ -235,6 +237,8 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 |----------|---------|-------------|
 | `TINA4_WS_BACKPLANE` | _(none)_ | Backplane type. Options: `redis`, `nats`. Required for multi-instance broadcasts. |
 | `TINA4_WS_BACKPLANE_URL` | `redis://localhost:6379` (Redis) / `nats://localhost:4222` (NATS) | Connection URL for the chosen backplane. |
+| `TINA4_WS_MAX_CONNECTIONS` | `10000` | Open WebSocket connections a server holds. The next upgrade is answered `503 Service Unavailable` before the handshake; a closed connection frees its slot. |
+| `TINA4_WS_MAX_FRAME_SIZE` | `1048576` | Largest WebSocket frame payload a server accepts, in bytes (1 MiB). A frame declaring more is refused on its header: a warning is logged and that connection is closed. |
 
 ---
 

@@ -25,6 +25,7 @@ This chapter lists every variable the PHP framework reads, grouped by subsystem.
 | `TINA4_WS_PORT` | _(inherits port)_ | Separate port for the WebSocket server. Leave unset to share the HTTP port. |
 | `TINA4_HOST_NAME` | `localhost:7145` | Fully-qualified host used in generated absolute URLs (Swagger, OAuth redirects, emails). |
 | `TINA4_DEBUG` | `false` | Master debug toggle. Enables Swagger UI, dev dashboard, live reload, template dump filter, error overlay. Never set to `true` in production. |
+| `TINA4_STRICT_DISCOVER` | unset | Whether a file in `src/` that fails to load stops the app. Unset, outside debug `tina4 serve` exits naming the file, and under PHP-FPM, Apache or `php -S` every request answers 500; in debug the app carries on, so a typo never kills the dev server. `true` makes debug strict too; `false` serves without the broken file, as before 3.13.169 (ADR-0112). |
 | `TINA4_LOG_LEVEL` | `ERROR` | Minimum message level shown when `TINA4_DEBUG=true`. Options: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `ALL`. |
 | `TINA4_NO_BROWSER` | `false` | Stops `tina4 serve` from opening your browser on every restart. Recommended during active development. |
 | `TINA4_NO_RELOAD` | `false` | Disables the dev hot-reload signal from the Rust CLI. Use when you want a stable server for debugging. |
@@ -73,6 +74,7 @@ This chapter lists every variable the PHP framework reads, grouped by subsystem.
 | `TINA4_DB_CACHE` | `false` | Enables in-memory query-result caching for read queries. |
 | `TINA4_DB_CACHE_TTL` | `60` | Query cache TTL in seconds when `TINA4_DB_CACHE=true`. |
 | `TINA4_DB_POOL` | `0` | Default connection-pool size used when a caller constructs `Database` without passing `$pool`. `0` is one connection per process (a PHP process serves one request at a time); values above zero enable pooled adapters lazily. An explicit constructor argument always wins. |
+| `TINA4_DB_RECONNECT_RETRY` | `true` | When the database connection drops, reconnect, replay the connect hooks, and run the failed statement once more. A statement is never re-run inside a transaction the server had open. Set `false` if each request keeps session state the hooks can't replay, such as row-level security set with `set_config` (ADR-0110). |
 | `TINA4_MIGRATION_ID` | _(timestamp)_ | Override the migration ID used when recording applied migrations. |
 
 ---
@@ -237,6 +239,8 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 |----------|---------|-------------|
 | `TINA4_WS_BACKPLANE` | _(none)_ | Backplane type. Set `redis` for multi-instance broadcasts. |
 | `TINA4_WS_BACKPLANE_URL` | `redis://localhost:6379` | Connection URL for the backplane. |
+| `TINA4_WS_MAX_CONNECTIONS` | `10000` | Open WebSocket connections a server holds. The next upgrade is answered `503 Service Unavailable` before the handshake; a closed connection frees its slot. In a `TINA4_SERVE_WORKERS` pool the cap applies per worker. |
+| `TINA4_WS_MAX_FRAME_SIZE` | `1048576` | Largest WebSocket frame payload a server accepts, in bytes (1 MiB). A frame declaring more is refused on its header: a warning is logged and that connection is closed. |
 
 ---
 
