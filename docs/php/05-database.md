@@ -96,8 +96,10 @@ $db = new Database("postgres://localhost/mydb", pool: 5);
 
 The `pool` parameter controls how many database connections are maintained:
 
-- `pool: 0` (the default) -- a single connection
+- `pool: 0` (the default) -- one connection per process
 - `pool: N` (where N > 0) -- N connections, opened as they are needed
+
+PHP keeps one connection per process as its default, where Python, Ruby and Node default to a pool of 10 (ADR-0074). A PHP process serves one request at a time - the built-in server forks a child per request or runs pre-forked workers, and php-fpm works the same way - so a pool inside the process would never be borrowed twice at once and would only hold idle connections: 10 per worker. Concurrency comes from processes, each with its own connection.
 
 The built-in server serves each request in its own process (a forked child, or a pre-forked worker). A process never uses a connection it inherited from its parent: the first query in a child opens that child's own connection, so one request can never run inside, commit or roll back another request's transaction (ADR-0074). SQLite keeps its handle, which shares no server session.
 

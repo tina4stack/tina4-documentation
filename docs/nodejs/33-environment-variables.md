@@ -58,7 +58,7 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 | `TINA4_AUTOCOMMIT` | `true` | Standalone writes auto-commit on their own connection (durable + visible across a pool); explicit transactions stay atomic. Set `false` for strict manual-commit mode. |
 | `TINA4_DB_CACHE` | `false` | Enables in-memory query-result caching for read queries. |
 | `TINA4_DB_CACHE_TTL` | `30` | Query cache TTL in seconds when `TINA4_DB_CACHE=true`. |
-| `TINA4_DB_POOL` | `0` | Connection-pool size override. Applied to the database adapter's `pool` config when not set explicitly in code. `0` leaves the adapter default in place. |
+| `TINA4_DB_POOL` | `10` | Connection-pool size when `Database.create()` / `initDatabase()` get no `pool`. Connections open as they are needed. `0` uses a single connection, lent to one request at a time. SQLite always uses one connection. |
 | `TINA4_DB_POOL_TIMEOUT` | `30` | Seconds a request waits for a free database connection when every one is lent out. After that it fails with an error naming `TINA4_DB_POOL`. `0` or less waits forever. |
 | `TINA4_ORM_PLURAL_TABLE_NAMES` | `true` | When `true`, the ORM pluralises class names into table names (`User` → `users`). |
 | `TINA4_MONGO_FORCE_RAW` | _(off)_ | Forces the zero-dependency wire-protocol Mongo path even where a native driver is installed. A truthy value selects raw mode; leave unset to use the driver when present. |
@@ -390,7 +390,7 @@ TINA4_DATABASE_PASSWORD=changeme
 TINA4_DB_POOL=4
 ```
 
-`TINA4_DB_POOL=4` opens four connections and rotates across them. Leave it at `0` for a single connection on a small app.
+`TINA4_DB_POOL=4` caps the pool at four connections (the default is 10, opened as they are needed). Set it to `0` for a single connection.
 
 ### A shared cache on Redis
 

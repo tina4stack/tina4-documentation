@@ -72,7 +72,7 @@ This chapter lists every variable the PHP framework reads, grouped by subsystem.
 | `TINA4_AUTOCOMMIT` | `true` | Standalone writes auto-commit on their own connection (durable + visible across a pool); explicit transactions stay atomic. Set `false` for strict manual-commit mode. |
 | `TINA4_DB_CACHE` | `false` | Enables in-memory query-result caching for read queries. |
 | `TINA4_DB_CACHE_TTL` | `60` | Query cache TTL in seconds when `TINA4_DB_CACHE=true`. |
-| `TINA4_DB_POOL` | `0` | Default connection-pool size used when a caller constructs `Database` without passing `$pool`. `0` keeps the single-connection behaviour; values above zero enable pooled adapters lazily. An explicit constructor argument always wins. |
+| `TINA4_DB_POOL` | `0` | Default connection-pool size used when a caller constructs `Database` without passing `$pool`. `0` is one connection per process (a PHP process serves one request at a time); values above zero enable pooled adapters lazily. An explicit constructor argument always wins. |
 | `TINA4_MIGRATION_ID` | _(timestamp)_ | Override the migration ID used when recording applied migrations. |
 
 ---
@@ -414,7 +414,7 @@ TINA4_DATABASE_PASSWORD=changeme
 TINA4_DB_POOL=4
 ```
 
-`TINA4_DB_POOL=4` opens four connections and rotates across them. Leave it at `0` for a single connection on a small app.
+`TINA4_DB_POOL=4` gives each process a pool of up to four connections. Leave it at `0` (one connection per process) unless the app runs requests concurrently inside one process.
 
 ### A shared cache on Redis
 

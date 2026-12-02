@@ -372,7 +372,7 @@ TINA4_DATABASE_PASSWORD=changeme
 TINA4_DB_POOL=4
 ```
 
-`TINA4_DB_POOL=4` opens four connections and rotates across them. Leave it at `0` for a single connection on a small app.
+`TINA4_DB_POOL=4` caps the pool at four connections (the default is 10, opened as they are needed). Set it to `0` for a single connection.
 
 ### A shared cache on Redis
 
