@@ -226,7 +226,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TINA4_WS_BACKPLANE` | _(none)_ | Backplane type. Set `redis` for multi-instance broadcasts. |
-| `TINA4_WS_MAX_CONNECTIONS` | `1000` | Maximum concurrent WebSocket connections. |
+| `TINA4_WS_MAX_CONNECTIONS` | `10000` | Open WebSocket connections a server holds. The next upgrade is answered `503 Service Unavailable` before the handshake; a closed connection frees its slot. |
 | `TINA4_WS_MAX_FRAME_SIZE` | `1048576` | Largest WebSocket frame payload a server accepts, in bytes (1 MiB). A frame declaring more is refused on its header: a warning is logged and that connection is closed. |
 
 ---
