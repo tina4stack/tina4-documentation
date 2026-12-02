@@ -16,6 +16,12 @@ handler's own request or response argument. Source issues: tina4-nodejs#228, #23
       binary-safe to disk everywhere; `stream_bytes` has no status/headers
 - [x] #234 ADR-0109 (no new method; non-UTF-8 body = raw bytes); Python + Node fixed, PHP + Ruby pinned
 - [x] Feature 081 + DECISIONS.md updated
+- [x] ADR-0109 ACCEPTED by the maintainer (2026-12-02). No shared `api_contract.json` exists yet
+      (feature 081 AC-03, owed), so the invariant is recorded in the ADR for when it is written
+- [x] Node `test/sse.test.ts`: the hand-built `ServerResponse` stand-in (whose `write()` called
+      `toString()` and hid #228) replaced by real-socket cases on a real `startServer()`, read by a
+      raw `net` client parsing the chunked framing; the octet-stream content-type case dropped as
+      covered by `test/streamBinary.test.ts`
 
 ## Parity
 | Fault | Python | PHP | Ruby | Node |
@@ -37,9 +43,10 @@ handler's own request or response argument. Source issues: tina4-nodejs#228, #23
 - [x] Path param named like the handler's request/response argument wins, all four (tina4-nodejs#233)
 - [x] Python appends path params before request/response regardless of position
 - [x] Python + Node buffered `Api` body lossy for non-UTF-8 (tina4-nodejs#234)
-- Note (not changed here): Node `test/sse.test.ts` drives `stream()` through a hand-built
-  `ServerResponse` stand-in whose `write()` itself calls `toString()`, which is why #228 was never
-  caught. The new real-socket test covers the behaviour; replacing that stand-in is a follow-up.
+- [x] Node `test/sse.test.ts` stand-in hid #228 (its fake `write()` decoded chunks): replaced with
+      real-socket tests, 9 mutations red (headers, coalesced writes, no end anywhere, rethrow,
+      no cleanup, no disconnect check, heartbeat at 0, wrong return value). Removing only
+      `stream()`'s own `end()` is an equivalent mutant: dispatch ends the response after the handler.
 
 ## PRs
 - tina4stack/tina4-nodejs#240 (Fixes #228, #233, #234)
@@ -52,6 +59,7 @@ handler's own request or response argument. Source issues: tina4-nodejs#228, #23
 - nodejs 899bed7  fix(response): stream() sends Buffer/Uint8Array chunks byte-for-byte
 - nodejs f4373bf  fix(router): request/response argument names win over a same-named path param
 - nodejs 2126784  fix(api): keep a binary response body as a Buffer (ADR-0109)
+- nodejs baf46460 test(sse): run the stream() cases on a real server, drop the stand-in
 - python a52e37a7 fix(router): request/response argument names win over a same-named path param
 - python e1ffc42f fix(api): keep a binary response body as bytes (ADR-0109)
 - python a0fec14a fix(router): a defaulted extra handler parameter keeps its default (CI caught the first binder filling AutoCRUD's `_cls=model_class`)
