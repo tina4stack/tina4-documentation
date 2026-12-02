@@ -115,10 +115,13 @@ db = Tina4::Database.new("postgres://localhost/mydb", pool: 5)
 
 The `pool` parameter controls how many database connections are maintained:
 
-- `pool: 0` (the default) -- a single connection, lent to one thread at a time
-- `pool: N` (where N > 0) -- N connections, each lent to one thread at a time
+- omitted (the default) -- `TINA4_DB_POOL`, or 10 when that is unset too
+- `pool: 0` -- a single connection, lent to one thread at a time
+- `pool: N` (where N > 0) -- up to N connections, each lent to one thread at a time
 
-Every connection, the single one included, is lent to one request at a time (ADR-0074). A statement from another request never runs inside an open transaction: it waits for a free connection for up to `TINA4_DB_POOL_TIMEOUT` seconds (default 30), then fails with an error that names `TINA4_DB_POOL`. Raise the pool size when requests queue.
+Connections open as they are needed: an idle app holds one, and a new one opens only when every open one is busy. An in-memory SQLite database is always one connection.
+
+Every connection, the single one included, is lent to one request at a time (ADR-0074). A statement from another request never runs inside an open transaction: it waits for a free connection for up to `TINA4_DB_POOL_TIMEOUT` seconds (default 30), then fails with an error that names `TINA4_DB_POOL`. Raise the pool size when requests queue. A process forked from one that already holds a connection (a pre-fork server, `fork()`) never uses the connection it inherited: it opens its own on first use, so two processes never share one database session. That covers Puma in cluster mode with `preload_app!`.
 
 ### Verifying the Connection
 

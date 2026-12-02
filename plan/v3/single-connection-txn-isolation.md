@@ -34,8 +34,9 @@
 - [x] Node/Ruby: default single connection shared across concurrent requests (#231)
 - [x] Node: ORM writes bypassed the facade's lending in every pool mode (a pooled save also committed an open transaction)
 - [x] PHP: forked request children shared the parent's server session
-- [ ] Open (decision owner): default pool size is 10 in Python, 0 in Node/PHP/Ruby
-- [ ] Open (decision owner): Python/Ruby under third-party pre-fork servers (gunicorn --preload, Puma cluster preload) could inherit a connection the same way; a pid guard like PHP's would close it
+- [x] Decided: default pool 10 in Node and Ruby (tina4-nodejs#247, tina4-ruby#210); PHP keeps one connection per process (ADR-0074 second amendment)
+- [x] Decided: fork rule in Python and Ruby (tina4-python#355, tina4-ruby#210); Node workers inherit no socket (measured)
+- [ ] Open: PHP under Swoole/OpenSwoole coroutines - apply the default of 10 on that path
 
 ## Commits
 - tina4-nodejs a517b2e  fix(orm): lend the single connection exclusively; the ORM borrows too (#231)
@@ -44,5 +45,8 @@
 - tina4-python 92f2c3e4  test(database): pin single-connection isolation under concurrent requests
 - tina4-ruby 66e2418  fix(database): the single-connection lease lends the Database's current driver (adapter-conformance spec swaps the driver)
 - tina4-php 33f8c7e2  test(database): drop curl_close (deprecated since PHP 8.5)
+- tina4-nodejs 46992235  feat(orm): default pool of 10 (ADR-0074), opened as needed; SQLite stays one connection
+- tina4-ruby c3daa7e  feat(database): default pool of 10 (ADR-0074); forked processes leave inherited connections
+- tina4-python bdb16d4b  fix(database): a forked process never uses a connection it inherited
 
 ## Status: Complete (PRs open: tina4-nodejs#241, tina4-ruby#203, tina4-php#399, tina4-python#347, tina4-documentation#230; two decisions open under Bugs)

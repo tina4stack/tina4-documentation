@@ -119,10 +119,13 @@ const db = await Database.create("postgres://localhost/mydb", undefined, undefin
 
 The fourth argument controls how many database connections are maintained:
 
-- `0` (the default) -- a single connection, lent to one request at a time
-- `N` (where N > 0) -- N connections, each lent to one request at a time
+- omitted (the default) -- `TINA4_DB_POOL`, or 10 when that is unset too
+- `0` -- a single connection, lent to one request at a time
+- `N` (where N > 0) -- up to N connections, each lent to one request at a time
 
-Every connection, the single one included, is lent to one request at a time (ADR-0074). A statement from another request never runs inside an open transaction: it waits for a free connection for up to `TINA4_DB_POOL_TIMEOUT` seconds (default 30), then fails with an error that names `TINA4_DB_POOL`. Raise the pool size when requests queue. The ORM borrows the same way as `db.execute()`.
+Connections open as they are needed: an idle app holds one, and a new one opens only when every open one is busy. SQLite always uses one connection in Node: `node:sqlite` is synchronous, so a second connection waiting on the first one's write lock would block the event loop the first one needs to commit.
+
+Every connection, the single one included, is lent to one request at a time (ADR-0074). A statement from another request never runs inside an open transaction: it waits for a free connection for up to `TINA4_DB_POOL_TIMEOUT` seconds (default 30), then fails with an error that names `TINA4_DB_POOL`. Raise the pool size when requests queue. The ORM borrows the same way as `db.execute()`. Workers started by `node:cluster` or `child_process.fork()` are fresh processes and open their own connections.
 
 ### Verifying the Connection
 

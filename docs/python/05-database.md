@@ -88,7 +88,7 @@ The `pool` parameter controls how many database connections the pool maintains:
 - `pool=0` -- a single connection, lent to one request at a time
 - `pool=N` (where N > 0) -- up to N connections, opened as they are needed
 
-Every connection, the single one included, is lent to one request at a time (ADR-0074). A statement from another request never runs inside an open transaction: it waits for a free connection for up to `TINA4_DB_POOL_TIMEOUT` seconds (default 30), then fails with an error that names `TINA4_DB_POOL`. Raise the pool size when requests queue.
+Every connection, the single one included, is lent to one request at a time (ADR-0074). A statement from another request never runs inside an open transaction: it waits for a free connection for up to `TINA4_DB_POOL_TIMEOUT` seconds (default 30), then fails with an error that names `TINA4_DB_POOL`. Raise the pool size when requests queue. A process forked from one that already holds a connection (a pre-fork server, `fork()`) never uses the connection it inherited: it opens its own on first use, so two processes never share one database session. That covers gunicorn with `--preload`.
 
 ### Extra Driver Options via **kwargs
 
