@@ -159,7 +159,7 @@ Docker is the most portable deployment path. Your app runs the same way on your 
 ### Dockerfile
 
 ```dockerfile
-FROM ruby:3.3-slim
+FROM ruby:4.0-slim
 
 WORKDIR /app
 
@@ -781,7 +781,7 @@ Deploy a Tina4 Ruby application using Docker.
 ### Requirements
 
 1. Create a `Dockerfile` that:
-   - Uses `ruby:3.3-slim` as the base image
+   - Uses `ruby:4.0-slim` as the base image
    - Installs dependencies with `bundle`
    - Copies the application code
    - Exposes port 7147

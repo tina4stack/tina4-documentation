@@ -156,7 +156,7 @@ If none of that appeals, the `cli` or `fpm` images cannot leak between requests,
 
 ### Official Base Image
 
-Tina4 PHP provides an official Docker Hub base image: `tina4stack/tina4-php:v3`. It is an Alpine-based image (~154MB) with PHP 8.4, SQLite, OPcache, and the Tina4 framework pre-installed. Your app Dockerfile extends it and adds only your application code and Composer dependencies.
+Tina4 PHP provides an official Docker Hub base image: `tina4stack/tina4-php:v3`. It is an Alpine-based image (~140MB on disk) with PHP 8.6 (non-thread-safe build), SQLite, OPcache, and the Tina4 framework pre-installed. Your app Dockerfile extends it and adds only your application code and Composer dependencies.
 
 The base image includes these environment variables pre-configured:
 - `TINA4_OVERRIDE_CLIENT=true`, bypasses the CLI guard for Docker
