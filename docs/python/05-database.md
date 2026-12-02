@@ -84,10 +84,11 @@ db = Database("postgres://localhost/mydb", pool=5)  # 5 connections, round-robin
 
 The `pool` parameter controls how many database connections the pool maintains:
 
-- `pool=0` (the default) -- a single connection serves all queries
-- `pool=N` (where N > 0) -- N connections rotate round-robin across queries
+- unset (the default) -- `TINA4_DB_POOL`, or 10 connections when that is unset too
+- `pool=0` -- a single connection, lent to one request at a time
+- `pool=N` (where N > 0) -- up to N connections, opened as they are needed
 
-Pooled connections are thread-safe. Each query dispatches to the next available connection. This eliminates contention when multiple route handlers query the database at the same time.
+Every connection, the single one included, is lent to one request at a time (ADR-0074). A statement from another request never runs inside an open transaction: it waits for a free connection for up to `TINA4_DB_POOL_TIMEOUT` seconds (default 30), then fails with an error that names `TINA4_DB_POOL`. Raise the pool size when requests queue.
 
 ### Extra Driver Options via **kwargs
 
