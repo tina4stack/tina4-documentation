@@ -567,11 +567,11 @@ tina4py deploy promote staging production
 
 | Framework | Base | Target Size | Strategy |
 |-----------|------|------------|----------|
-| Python | python:3.12-slim | ~80MB | slim + no-cache pip |
+| Python | python:3.13-alpine3.23 builder, alpine:3.23 runtime | ~43MB on disk (measured, 3.13.169) | multi-stage, stdlib stripped |
 | PHP | php:8.6.0-nts-alpine3.23 | ~141MB on disk (measured, 3.13.169) | Alpine, NTS, sqlite + opcache + mbstring |
 | PHP+Swoole | phpswoole/swoole:alpine | ~60MB | Alpine + Swoole |
 | Ruby | ruby:4.0.10-alpine3.23 | ~103MB on disk (measured, 3.13.169) | Alpine + minimal gems |
-| Node.js | distroless/nodejs20 | ~40MB | Distroless, no shell |
+| Node.js | node:24-alpine3.23 | ~183MB on disk (measured, 3.13.169) | compiled, plain node |
 
 **Comparison** — typical framework Docker images:
 - Laravel: ~200-400MB
