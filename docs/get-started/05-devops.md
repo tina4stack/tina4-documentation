@@ -82,7 +82,7 @@ extension. It forks a request so a slow handler cannot block the others, and
 both stop existing. The server still answers. Nothing logs an error. Every
 concurrency setting in your `.env` does nothing at all.
 
-The stock `php:8.4-cli` image ships `posix` and not `pcntl`, so this is the
+The stock `php:8.6-nts-alpine` image ships `posix` and not `pcntl`, so this is the
 normal state of a hand-built image rather than an edge case. Check it first:
 
 ```bash
