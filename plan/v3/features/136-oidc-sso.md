@@ -11,8 +11,8 @@ backend.
 - Dependencies: Features 29 (request), 31 (routing), 33 (middleware), 45 (Swagger),
   64 (JWT/Auth), 65 (Session), 81 (HTTP client)
 - Dependants: application login/logout and role-based browser authorization
-- Existing ADRs: ADR-0021, ADR-0041, ADR-0056 (Accepted)
-- Shared fixtures: `sso_contract.json` (10 invariant groups)
+- Existing ADRs: ADR-0021, ADR-0041, ADR-0056 (Accepted), ADR-0114 (JWKS verification)
+- Shared fixtures: `sso_contract.json` (10 invariant groups), `sso_jwks_contract.json` (7 invariant groups, ADR-0114)
 - Release line: 3.13.104
 
 ## Why this feature exists
@@ -119,7 +119,7 @@ configuration is:
 - `TINA4_SSO_CLIENT_SECRET` (optional)
 - `TINA4_SSO_REDIRECT_URI` (required outside trusted loopback development)
 - `TINA4_SSO_SCOPES` (default native list `openid, profile, email`)
-- `TINA4_SSO_VERIFY` (`introspection` in 3.13.104; `jwks` fails at configuration until an application cryptography capability is installed)
+- `TINA4_SSO_VERIFY` (`introspection`, the default; or `jwks`, which verifies the ID token against the discovery `jwks_uri` with the runtime's own crypto: ADR-0114)
 - `TINA4_SSO_POST_LOGOUT_REDIRECT_URI` (optional)
 - `TINA4_SSO_CLOCK_SKEW` (default 60, non-negative)
 - `TINA4_SSO_CLAIM_MAP` (optional native object mapping normalized fields/roles/groups)
@@ -165,7 +165,7 @@ without changing the framework API. OAuth-only and SAML services are outside thi
 | SSO-01 | Swagger describes OIDC but no backend executes it. | Build one discovery-driven runtime contract. |
 | SSO-02 | Existing JWT validation is not a complete external-provider contract. | Add issuer/audience/key rotation rules without weakening Feature 64. |
 | SSO-03 | A separate SSO decorator would split Auth. | Session handoff must feed the existing secured gate. |
-| SSO-04 | A standard library alone cannot safely verify provider RSA tokens. | Introspect or require app crypto at JWKS point-of-use; never hand-roll RSA. |
+| SSO-04 | A standard library alone cannot safely verify provider RSA tokens. | Superseded by ADR-0114: Node `crypto`, PHP ext-openssl and Ruby OpenSSL verify RS256/ES256; Python uses the app-installed `cryptography` package. Never hand-roll RSA. |
 
 ## Owner decisions
 
@@ -178,6 +178,7 @@ Recorded:
 
 4. Introspection is the zero-extra-package verification mode in 3.13.104. JWKS must fail
    at configuration until an application cryptography capability is installed.
+   (Superseded by ADR-0114, 2026-12-02: `jwks` works in all four; tina4-nodejs#230.)
 5. A disposable standards-compliant OIDC server is the mandatory live gate. Named
    providers are documentation recipes, not runtime branches.
 

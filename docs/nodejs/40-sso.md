@@ -60,13 +60,36 @@ TINA4_SSO_CLAIM_MAP={"username":"preferred_username","roles":"realm_access.roles
 
 The runtime does not name providers. Keycloak uses a realm issuer such as
 `https://sso.example.com/realms/my-realm`. Microsoft Entra ID uses its
-tenant-specific v2 issuer. Register the exact callback URI and map claims only
-when roles or groups use different names.
+tenant-specific v2 issuer and has no introspection endpoint, so it needs `jwks`:
 
-Version 3.13.104 supports introspection without another npm package and needs a
-client secret. Selecting `jwks` fails during configuration until the application
-installs a supported cryptography capability. State, nonce, code, and verifier
-are one-use. Logout always destroys the local Session first.
+```ini
+TINA4_SSO_ISSUER=https://login.microsoftonline.com/your-tenant-id/v2.0
+TINA4_SSO_CLIENT_ID=your-application-id
+TINA4_SSO_REDIRECT_URI=https://app.example.com/auth/callback
+TINA4_SSO_VERIFY=jwks
+TINA4_SSO_CLAIM_MAP={"roles":"roles"}
+```
+
+Register the exact callback URI and map claims only when roles or groups use
+different names.
+
+`TINA4_SSO_VERIFY` picks how Tina4 checks the provider's answer:
+
+- `introspection` (the default) asks the provider's introspection endpoint about
+  the access token. It needs a confidential client secret.
+- `jwks` verifies the ID token's signature against the keys the provider
+  publishes at the discovery document's `jwks_uri`. It needs no client secret and
+  no introspection endpoint, so it works with providers that do not offer
+  introspection, such as Microsoft Entra ID. It uses Node's built-in `crypto` module; nothing to install.
+
+In `jwks` mode Tina4 accepts only RS256 and ES256 signatures and requires a `kid`
+in the token header. It checks the issuer, the audience (and `azp` when present),
+`exp` and `nbf` with a leeway of `TINA4_SSO_CLOCK_SKEW` seconds (default 60), and
+the login nonce. Keys are cached; a token signed with a new key makes Tina4 fetch
+the key set again, at most once a minute. UserInfo claims are merged only when
+their `sub` matches the ID token.
+
+State, nonce, code, and verifier are one-use. Logout always destroys the local Session first.
 
 When configured, Swagger publishes the issuer discovery URL as an
 `openIdConnect` scheme.
