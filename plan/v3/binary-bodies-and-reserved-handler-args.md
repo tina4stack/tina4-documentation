@@ -41,6 +41,13 @@ handler's own request or response argument. Source issues: tina4-nodejs#228, #23
   `ServerResponse` stand-in whose `write()` itself calls `toString()`, which is why #228 was never
   caught. The new real-socket test covers the behaviour; replacing that stand-in is a follow-up.
 
+## PRs
+- tina4stack/tina4-nodejs#240 (Fixes #228, #233, #234)
+- tina4stack/tina4-python#345
+- tina4stack/tina4-php#398
+- tina4stack/tina4-ruby#202
+- tina4stack/tina4-documentation#229 (this plan + ADR-0109)
+
 ## Commits
 - nodejs 899bed7  fix(response): stream() sends Buffer/Uint8Array chunks byte-for-byte
 - nodejs f4373bf  fix(router): request/response argument names win over a same-named path param
