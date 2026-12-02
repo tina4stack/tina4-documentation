@@ -75,6 +75,7 @@ This chapter lists every variable the Ruby framework reads, grouped by subsystem
 | `TINA4_DB_CACHE_TTL` | `30` | Query cache TTL in seconds when `TINA4_DB_CACHE=true`. |
 | `TINA4_ORM_PLURAL_TABLE_NAMES` | `true` | When `true`, the ORM pluralises class names into table names (`User` → `users`). Set `false` to keep them singular. |
 | `TINA4_DB_POOL` | `0` | Connection pool size used by `Tina4::Database.new(url, pool:)` when the caller doesn't pass `pool:` explicitly. `0` disables pooling. |
+| `TINA4_DB_POOL_TIMEOUT` | `30` | Seconds a request waits for a free database connection when every one is lent out. After that it fails with an error naming `TINA4_DB_POOL`. `0` or less waits forever. |
 
 ---
 
@@ -234,6 +235,8 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 |----------|---------|-------------|
 | `TINA4_WS_BACKPLANE` | _(none)_ | Backplane type. Options: `redis`, `nats`. Required for multi-instance broadcasts. |
 | `TINA4_WS_BACKPLANE_URL` | `redis://localhost:6379` (Redis) / `nats://localhost:4222` (NATS) | Connection URL for the chosen backplane. |
+| `TINA4_WS_MAX_CONNECTIONS` | `10000` | Open WebSocket connections a server holds. The next upgrade is answered `503 Service Unavailable` before the handshake; a closed connection frees its slot. |
+| `TINA4_WS_MAX_FRAME_SIZE` | `1048576` | Largest WebSocket frame payload a server accepts, in bytes (1 MiB). A frame declaring more is refused on its header: a warning is logged and that connection is closed. |
 
 ---
 

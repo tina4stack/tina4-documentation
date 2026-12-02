@@ -43,7 +43,7 @@ Every method returns the same structure:
 ```python
 {
     "http_code": 200,
-    "body": { ... },     # Parsed JSON, or raw string if not JSON
+    "body": { ... },     # Parsed JSON, else the text, else bytes (not valid UTF-8, e.g. an image)
     "headers": { ... },  # Response headers
     "error": None        # None on success, error string on failure
 }

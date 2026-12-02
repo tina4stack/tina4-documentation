@@ -85,7 +85,7 @@ CMD ["python", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "7145"
 ### PHP — `build/Dockerfile`
 ```dockerfile
 # Stage 1: Build (with Composer)
-FROM php:8.3-cli-alpine AS builder
+FROM php:8.6-nts-alpine3.23 AS builder
 WORKDIR /app
 COPY composer.json composer.lock ./
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/bin --filename=composer
@@ -93,7 +93,7 @@ RUN composer install --no-dev --optimize-autoloader --no-scripts
 COPY . .
 
 # Stage 2: Production
-FROM php:8.3-cli-alpine AS production
+FROM php:8.6-nts-alpine3.23 AS production
 WORKDIR /app
 
 # Install only required extensions
@@ -139,7 +139,7 @@ CMD ["php", "bin/tina4php", "serve", "--swoole", "--port", "7145", "--workers", 
 ### Ruby — `build/Dockerfile`
 ```dockerfile
 # Stage 1: Build
-FROM ruby:3.3-alpine AS builder
+FROM ruby:4.0-alpine3.23 AS builder
 WORKDIR /app
 COPY Gemfile Gemfile.lock ./
 RUN bundle config set --local without 'development test' \
@@ -147,7 +147,7 @@ RUN bundle config set --local without 'development test' \
 COPY . .
 
 # Stage 2: Production
-FROM ruby:3.3-alpine AS production
+FROM ruby:4.0-alpine3.23 AS production
 WORKDIR /app
 
 RUN apk add --no-cache libpq sqlite-libs
@@ -173,7 +173,7 @@ CMD ["bundle", "exec", "puma", "-p", "7145", "-w", "4", "-e", "production"]
 ### Node.js — `build/Dockerfile`
 ```dockerfile
 # Stage 1: Build
-FROM node:20-alpine AS builder
+FROM node:24-alpine3.23 AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
@@ -567,11 +567,11 @@ tina4py deploy promote staging production
 
 | Framework | Base | Target Size | Strategy |
 |-----------|------|------------|----------|
-| Python | python:3.12-slim | ~80MB | slim + no-cache pip |
-| PHP | php:8.3-cli-alpine | ~50MB | Alpine + minimal extensions |
+| Python | python:3.13-alpine3.23 builder, alpine:3.23 runtime | ~43MB on disk (measured, 3.13.169) | multi-stage, stdlib stripped |
+| PHP | php:8.6.0-nts-alpine3.23 | ~141MB on disk (measured, 3.13.169) | Alpine, NTS, sqlite + opcache + mbstring |
 | PHP+Swoole | phpswoole/swoole:alpine | ~60MB | Alpine + Swoole |
-| Ruby | ruby:3.3-alpine | ~60MB | Alpine + minimal gems |
-| Node.js | distroless/nodejs20 | ~40MB | Distroless, no shell |
+| Ruby | ruby:4.0.10-alpine3.23 | ~103MB on disk (measured, 3.13.169) | Alpine + minimal gems |
+| Node.js | node:24-alpine3.23 | ~183MB on disk (measured, 3.13.169) | compiled, plain node |
 
 **Comparison** — typical framework Docker images:
 - Laravel: ~200-400MB

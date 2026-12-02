@@ -27,7 +27,7 @@ The `Api` class stores the base URL and shared configuration. Individual request
 All requests go through `sendRequest()`. It returns an associative array with:
 
 - `http_code` - HTTP status code (integer; `null` when no response arrived)
-- `body` - parsed response body (array if JSON, string otherwise)
+- `body` - parsed response body (array if JSON, string otherwise; a binary body such as an image is the exact bytes)
 - `headers` - response headers
 - `error` - error message string on failure, `null` on success
 

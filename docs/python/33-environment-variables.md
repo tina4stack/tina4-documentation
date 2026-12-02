@@ -60,7 +60,8 @@ This chapter lists every variable the Python framework reads, grouped by subsyst
 | `TINA4_DATABASE_FIREBIRD_PATH` | _(empty)_ | Overrides the database path/alias parsed from `TINA4_DATABASE_URL` for Firebird. Useful for Windows backslash paths and split-config setups. |
 | `TINA4_DB_CACHE` | `false` | Enables in-memory query-result caching for read queries. |
 | `TINA4_DB_CACHE_TTL` | `60` | Query cache TTL in seconds when `TINA4_DB_CACHE=true`. |
-| `TINA4_DB_POOL` | `0` | Default `pool` size for `Database(url)` when the caller doesn't pass `pool=` explicitly. `0` disables pooling and uses a single connection. Set to a positive integer (e.g. `4`) to enable round-robin connection pooling. |
+| `TINA4_DB_POOL` | `10` | Default `pool` size for `Database(url)` when the caller doesn't pass `pool=` explicitly. `0` uses a single connection, lent to one request at a time. Connections open as they are needed. |
+| `TINA4_DB_POOL_TIMEOUT` | `30` | Seconds a request waits for a free database connection when every one is lent out. After that it fails with an error naming `TINA4_DB_POOL`. `0` or less waits forever. |
 | `TINA4_ORM_PLURAL_TABLE_NAMES` | `true` | When `true`, the ORM pluralises class names into table names (`User` → `users`). Set `false` to keep them singular. |
 
 ---
@@ -225,8 +226,8 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TINA4_WS_BACKPLANE` | _(none)_ | Backplane type. Set `redis` for multi-instance broadcasts. |
-| `TINA4_WS_MAX_CONNECTIONS` | `1000` | Maximum concurrent WebSocket connections. |
-| `TINA4_WS_MAX_FRAME_SIZE` | `65536` | Maximum WebSocket frame size in bytes. |
+| `TINA4_WS_MAX_CONNECTIONS` | `10000` | Open WebSocket connections a server holds. The next upgrade is answered `503 Service Unavailable` before the handshake; a closed connection frees its slot. |
+| `TINA4_WS_MAX_FRAME_SIZE` | `1048576` | Largest WebSocket frame payload a server accepts, in bytes (1 MiB). A frame declaring more is refused on its header: a warning is logged and that connection is closed. |
 
 ---
 
