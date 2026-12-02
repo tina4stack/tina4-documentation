@@ -47,6 +47,20 @@
       "cases": [
         "pool failed commit retains lease until rollback"
       ]
+    },
+    {
+      "id": "pool-single-connection-lent-exclusively",
+      "adr": "ADR-0074",
+      "rule": "The single-connection mode (pool 0, and the framework default where that is pool 0) lends its one connection exclusively, under each framework's own server and to every API that reaches the database (facade, async API, ORM). A statement from another request never runs inside, reads, commits or rolls back an open transaction: it waits for the connection up to TINA4_DB_POOL_TIMEOUT, then fails with an error naming TINA4_DB_POOL and leaves the owner's transaction untouched. A forked process never uses a server connection it inherited from its parent.",
+      "suites": {
+        "python": "tests/test_single_connection_transaction_isolation.py",
+        "ruby": "spec/single_connection_transaction_isolation_spec.rb",
+        "php": "tests/SingleConnectionTransactionIsolationTest.php",
+        "nodejs": "test/singleConnectionTransactionIsolation.test.ts"
+      },
+      "cases": [
+        "single connection mode lends its one connection exclusively"
+      ]
     }
   ]
 }

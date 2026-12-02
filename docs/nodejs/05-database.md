@@ -119,10 +119,10 @@ const db = await Database.create("postgres://localhost/mydb", undefined, undefin
 
 The fourth argument controls how many database connections are maintained:
 
-- `0` (the default) -- a single connection is used for all queries
-- `N` (where N > 0) -- N connections are created and rotated round-robin across queries
+- `0` (the default) -- a single connection, lent to one request at a time
+- `N` (where N > 0) -- N connections, each lent to one request at a time
 
-Pooled connections are thread-safe. Each query is dispatched to the next available connection in the pool. This eliminates contention when multiple route handlers query the database simultaneously.
+Every connection, the single one included, is lent to one request at a time (ADR-0074). A statement from another request never runs inside an open transaction: it waits for a free connection for up to `TINA4_DB_POOL_TIMEOUT` seconds (default 30), then fails with an error that names `TINA4_DB_POOL`. Raise the pool size when requests queue. The ORM borrows the same way as `db.execute()`.
 
 ### Verifying the Connection
 

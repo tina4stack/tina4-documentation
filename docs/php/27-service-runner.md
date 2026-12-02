@@ -305,7 +305,8 @@ WantedBy=multi-user.target
 ## 8. Running with Docker
 
 ```dockerfile
-FROM php:8.3-cli
+# NTS image: from PHP 8.6 the php:8.6-cli-* tags are thread-safe (ZTS), and tina4 forks per request.
+FROM php:8.6-nts-alpine3.23
 
 WORKDIR /app
 COPY . .

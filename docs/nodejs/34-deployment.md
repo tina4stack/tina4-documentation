@@ -89,7 +89,7 @@ Docker is the most portable deployment path. Your app runs the same way on your 
 Create `Dockerfile`:
 
 ```dockerfile
-FROM node:20-alpine
+FROM node:24-alpine3.23
 
 WORKDIR /app
 
@@ -850,7 +850,7 @@ Deploy a Tina4 Node.js application using Docker.
 ### Requirements
 
 1. Create a `Dockerfile` that:
-   - Uses `node:20-alpine` as the base image
+   - Uses `node:24-alpine3.23` as the base image
    - Installs production dependencies with `npm ci`
    - Copies the built application code
    - Exposes port 7148
