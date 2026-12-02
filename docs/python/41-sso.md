@@ -123,18 +123,35 @@ roles, client roles, or groups into claims when the application needs them.
 
 ```ini
 TINA4_SSO_ISSUER=https://login.microsoftonline.com/your-tenant-id/v2.0
+TINA4_SSO_CLIENT_ID=your-application-id
 TINA4_SSO_REDIRECT_URI=https://app.example.com/auth/callback
+TINA4_SSO_VERIFY=jwks
+TINA4_SSO_CLAIM_MAP={"roles":"roles"}
 ```
 
-Use the tenant-specific v2 issuer. Add a claim map only when the tenant exposes
-roles or groups under different names.
+Use the tenant-specific v2 issuer. Entra ID has no introspection endpoint, so set
+`TINA4_SSO_VERIFY=jwks`. App roles arrive in the `roles` claim.
 
 ## Verification and failure rules
 
-Version 3.13.104 supports introspection without an extra Python package. It
-requires a confidential client secret. Selecting `jwks` fails during
-configuration until the application installs a supported cryptography
-capability.
+`TINA4_SSO_VERIFY` picks how Tina4 checks the provider's answer:
+
+- `introspection` (the default) asks the provider's introspection endpoint about
+  the access token. It needs a confidential client secret.
+- `jwks` verifies the ID token's signature against the keys the provider
+  publishes at the discovery document's `jwks_uri`. It needs no client secret and
+  no introspection endpoint, so it works with providers that do not offer
+  introspection, such as Microsoft Entra ID. Python's standard library has no RSA or ECDSA, so install the `cryptography` package (`uv add cryptography`); Tina4 does not add it for you, and `jwks` fails at configuration without it.
+
+In `jwks` mode Tina4 accepts only RS256 and ES256 signatures. It requires a
+`sub` and checks the issuer, the audience (and `azp` when present), `exp` and
+`nbf` with a leeway of `TINA4_SSO_CLOCK_SKEW` seconds (default 60), and
+the login nonce. A token without a `kid` is accepted only when exactly one
+published key fits its algorithm. Keys are cached for `TINA4_SSO_JWKS_MAX_AGE`
+seconds (default 3600), so a key the provider removes stops working within that
+time; a token signed with a new key makes Tina4 fetch the key set again, at most
+once a minute. In both modes, UserInfo claims are merged only when their `sub`
+matches the verified token.
 
 State, nonce, authorization code, and PKCE verifier are one-use. A mismatch or
 replay creates no identity. A failed refresh removes SSO identity rather than
