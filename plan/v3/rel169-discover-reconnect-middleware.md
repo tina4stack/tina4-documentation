@@ -51,9 +51,14 @@ real services and is proven by mutation.
 - [ ] OWED: contract fixtures for ADR-0109 and ADR-0110 (`boot_discovery_contract.json`, `reconnect_contract.json`)
 
 ## Commits
-- python `e84f6b37`  #336/#337/#338 fixes and tests (tina4stack/tina4-python#349)
-- php `dcb65f16`  boot discovery fails closed, reconnect hooks + server-status gate + two PDO gaps (tina4stack/tina4-php#404)
-- ruby `cee63bf`  boot discovery fails closed (and loads once under `serve`), reconnect hooks + server-status gate, middleware guard (tina4stack/tina4-ruby#207)
-- nodejs `ed56224e`  boot discovery fails closed (cluster stops), reconnect hooks + server-status gate + the `error`-event path, middleware guard (tina4stack/tina4-nodejs#244)
+- python `e84f6b37`  #336/#337/#338 fixes and tests; `82effd73` fold the non-retry branches (metrics gate, 500-LOC limit); `f954aae0` refusal tests count only our own app as serving (tina4stack/tina4-python#349)
+- php `dcb65f16`  boot discovery fails closed, reconnect hooks + server-status gate + two PDO gaps; `344cd7f2` stale ModelDiscoveryTest opts out (it asserted the old fail-open), metrics back to baseline; `1a5ea3e0` refusal tests count only our own app (tina4stack/tina4-php#404)
+- ruby `cee63bf`  boot discovery fails closed (and loads once under `serve`), reconnect hooks + server-status gate, middleware guard; `4c329f4` comment no longer trips docs_truth_spec; `a73eabd` refusal spec counts only our own app (tina4stack/tina4-ruby#207)
+- nodejs `ed56224e`  boot discovery fails closed (cluster stops), reconnect hooks + server-status gate + the `error`-event path, middleware guard; `fd606462` metrics + CodeQL test alerts; `268c2f6e` no driver error text in test logs; `e348e07a` refusal test counts only our own app (tina4stack/tina4-nodejs#244)
+
+Test-harness lesson (all four): on Windows a "free" 127.0.0.1 port can still be
+held by an orphaned server listening on 0.0.0.0, so a bare port probe can
+count someone else's server as ours. A "never served" assertion must ask the
+app's own route.
 
 ## Status: In Progress
