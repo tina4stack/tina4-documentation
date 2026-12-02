@@ -222,6 +222,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 | `TINA4_WS_PORT` | `8080` | Default WebSocket server port when one isn't passed to the constructor. |
 | `TINA4_WS_BACKPLANE` | _(none)_ | Backplane type for multi-instance broadcasts. Options: `redis`, `nats`. |
 | `TINA4_WS_BACKPLANE_URL` | `redis://localhost:6379` (redis) / `nats://localhost:4222` (nats) | Connection URL for the chosen backplane. |
+| `TINA4_WS_MAX_FRAME_SIZE` | `1048576` | Largest WebSocket frame payload a server accepts, in bytes (1 MiB). A frame declaring more is refused on its header: a warning is logged and that connection is closed. |
 | `TINA4_SSE_HEARTBEAT` | `15` | Server-Sent Events (SSE) heartbeat interval in seconds. A comment frame is sent on this cadence to hold an idle connection open. Set `0` (or any non-positive value) to switch heartbeats off. |
 
 ---
