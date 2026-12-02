@@ -56,7 +56,7 @@ Every call returns a response object with:
 
 - `result.success?` -- true if HTTP status is 2xx
 - `result.status` -- integer HTTP status code
-- `result.body` -- parsed JSON (Hash or Array) or raw string
+- `result.body` -- parsed JSON (Hash or Array) or raw string (a binary body such as an image is the exact bytes)
 - `result.headers` -- response headers Hash
 
 ---
