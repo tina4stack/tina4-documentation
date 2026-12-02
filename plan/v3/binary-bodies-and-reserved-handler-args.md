@@ -54,6 +54,7 @@ handler's own request or response argument. Source issues: tina4-nodejs#228, #23
 - nodejs 2126784  fix(api): keep a binary response body as a Buffer (ADR-0109)
 - python a52e37a7 fix(router): request/response argument names win over a same-named path param
 - python e1ffc42f fix(api): keep a binary response body as bytes (ADR-0109)
+- python a0fec14a fix(router): a defaulted extra handler parameter keeps its default (CI caught the first binder filling AutoCRUD's `_cls=model_class`)
 - php 6ff8f1c6    fix(router): request/response arguments win over a same-named path param
 - php d5b0de68    test: pin byte-exact binary streaming and binary Api bodies
 - ruby dd73873    fix(router): request/response block params win over a same-named path param
