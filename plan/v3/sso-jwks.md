@@ -44,7 +44,7 @@ Fixture: `plan/v3/fixtures/sso_jwks_contract.json`.
 - Python (tina4-python#348): `2a738003` feature + tests, `29cfd1e8` verification moved to `tina4_python/sso_jwks.py` (metrics ratchet)
 - PHP (tina4-php#401): `acefce0b` feature + tests, `7374b510` verification moved to `Tina4/JwksVerifier.php`, `32663c74` provider router finds its state by port (no new TINA4_TEST_* name)
 - Ruby (tina4-ruby#205): `0f1d098` feature + tests, `e32093c` verification moved to `lib/tina4/sso_jwks.rb`
-- Node (tina4-nodejs#242): `701f6f7` feature + tests, `a38de6e` verification moved to `packages/core/src/ssoJwks.ts`
+- Node (tina4-nodejs#242): `701f6f7` feature + tests, `a38de6e` verification moved to `packages/core/src/ssoJwks.ts`, `cb605d14` verifier loaded lazily (keeps the eager core graph at its 92-module ceiling)
 - Docs (tina4-documentation#232): `47be566` ADR-0114, fixture, plan, chapters
 
 ## Status: In Progress
