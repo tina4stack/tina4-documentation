@@ -24,6 +24,7 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 | `TINA4_PORT` | _(inherits `PORT`)_ | Explicit Tina4-specific port override. Takes precedence over `PORT` when both are set. |
 | `TINA4_HOST_NAME` | `localhost:7148` | Fully-qualified host used in generated absolute URLs (Swagger, OAuth redirects, emails). |
 | `TINA4_DEBUG` | `false` | Master debug toggle. Enables Swagger UI, dev dashboard, live reload, template dump filter, error overlay. Never set to `true` in production. |
+| `TINA4_STRICT_DISCOVER` | unset | Whether a file in `src/` that fails to load stops startup. Unset, startup stops outside debug (it exits naming the file) and carries on in debug, so a typo never kills the dev server. `true` makes a debug start strict too; `false` serves without the broken file, as before 3.13.169 (ADR-0112). |
 | `TINA4_SUPPRESS` | `false` | Suppresses the boot banner on startup. Useful for clean CI logs and embedded usage. |
 | `TINA4_ENV_FILE` | `.env` | Path to the dotenv file loaded at startup. Relative paths resolve from the project root. |
 | `TINA4_HEALTH_PATH` | `/__health` | Path for the built-in liveness endpoint. The legacy `/health` path is always registered as well. The body is `{status, uptime, framework}`, plus `version` when `TINA4_DEBUG=true`. |
@@ -60,6 +61,7 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 | `TINA4_DB_CACHE_TTL` | `30` | Query cache TTL in seconds when `TINA4_DB_CACHE=true`. |
 | `TINA4_DB_POOL` | `0` | Connection-pool size override. Applied to the database adapter's `pool` config when not set explicitly in code. `0` leaves the adapter default in place. |
 | `TINA4_DB_POOL_TIMEOUT` | `30` | Seconds a request waits for a free database connection when every one is lent out. After that it fails with an error naming `TINA4_DB_POOL`. `0` or less waits forever. |
+| `TINA4_DB_RECONNECT_RETRY` | `true` | When the database connection drops, reconnect, replay the connect hooks, and run the failed statement once more. A statement is never re-run inside a transaction the server had open. Set `false` if each request keeps session state the hooks can't replay, such as row-level security set with `set_config` (ADR-0110). |
 | `TINA4_ORM_PLURAL_TABLE_NAMES` | `true` | When `true`, the ORM pluralises class names into table names (`User` → `users`). |
 | `TINA4_MONGO_FORCE_RAW` | _(off)_ | Forces the zero-dependency wire-protocol Mongo path even where a native driver is installed. A truthy value selects raw mode; leave unset to use the driver when present. |
 
