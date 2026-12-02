@@ -92,12 +92,15 @@ when roles or groups use different claim names.
   no introspection endpoint, so it works with providers that do not offer
   introspection, such as Microsoft Entra ID. It uses the `openssl` extension, which standard PHP builds include.
 
-In `jwks` mode Tina4 accepts only RS256 and ES256 signatures and requires a `kid`
-in the token header. It checks the issuer, the audience (and `azp` when present),
-`exp` and `nbf` with a leeway of `TINA4_SSO_CLOCK_SKEW` seconds (default 60), and
-the login nonce. Keys are cached; a token signed with a new key makes Tina4 fetch
-the key set again, at most once a minute. UserInfo claims are merged only when
-their `sub` matches the ID token.
+In `jwks` mode Tina4 accepts only RS256 and ES256 signatures. It requires a
+`sub` and checks the issuer, the audience (and `azp` when present), `exp` and
+`nbf` with a leeway of `TINA4_SSO_CLOCK_SKEW` seconds (default 60), and
+the login nonce. A token without a `kid` is accepted only when exactly one
+published key fits its algorithm. Keys are cached for `TINA4_SSO_JWKS_MAX_AGE`
+seconds (default 3600), so a key the provider removes stops working within that
+time; a token signed with a new key makes Tina4 fetch the key set again, at most
+once a minute. In both modes, UserInfo claims are merged only when their `sub`
+matches the verified token.
 
 State, nonce, code, and verifier are one-use. Logout always destroys the local Session first.
 

@@ -9,7 +9,7 @@ Fixture: `plan/v3/fixtures/sso_jwks_contract.json`.
 
 ## Scope
 - [x] Value check: all four refused `verify: jwks` at configuration; none had a JWKS path
-- [x] ADR-0114 + executable fixture (7 invariants, 31 cases)
+- [x] ADR-0114 + executable fixture (8 invariants, 40 cases)
 - [x] Python (master): `cryptography` opt-in (same as Auth RS256), never declared
 - [x] Node: `node:crypto` (`createPublicKey({format: 'jwk'})`, `crypto.verify`)
 - [x] PHP: ext-openssl (JWK -> SPKI DER, ES256 r||s -> DER)
@@ -17,6 +17,7 @@ Fixture: `plan/v3/fixtures/sso_jwks_contract.json`.
 - [x] `TINA4_SSO_CLOCK_SKEW` implemented (Feature 136 documented it; nothing read it)
 - [x] Docs (four SSO chapters, Entra recipe), Feature 136, CONTRACT-MAP, ADR-0056 note
 - [x] Developer skill references in the four framework repos
+- [x] Maintainer follow-ups: kid-less token only with exactly one fitting key; `TINA4_SSO_JWKS_MAX_AGE` (default 3600); ID token `sub` required; introspection-mode UserInfo `sub` check (login + refresh)
 
 ## Parity
 | Feature | Python | PHP | Ruby | Node |
@@ -33,7 +34,7 @@ Fixture: `plan/v3/fixtures/sso_jwks_contract.json`.
       `spec/sso_jwks_contract_spec.rb`, `test/ssoJwksContract.test.ts`; real loopback
       provider, real RSA/EC keys, real signatures, real file Sessions
 - [x] Red against `origin/v3` in all four (every case fails on the old refusal)
-- [x] Mutation-proved: Python 22, PHP 21, Ruby 21, Node 21 mutations, each red (re-run after the module split)
+- [x] Mutation-proved: Python 28, PHP 27, Ruby 27, Node 27 mutations, each red (re-run after the module split and the follow-ups)
 
 ## Bugs
 - [x] tina4-nodejs#230: `verify: jwks` refused, so Entra ID could not be used (all four)
@@ -46,6 +47,9 @@ Fixture: `plan/v3/fixtures/sso_jwks_contract.json`.
 - Ruby (tina4-ruby#205): `0f1d098` feature + tests, `e32093c` verification moved to `lib/tina4/sso_jwks.rb`
 - Node (tina4-nodejs#242): `701f6f7` feature + tests, `a38de6e` verification moved to `packages/core/src/ssoJwks.ts`, `cb605d14` verifier loaded lazily (keeps the eager core graph at its 92-module ceiling)
 - Docs (tina4-documentation#232): `47be566` ADR-0114, fixture, plan, chapters
+
+## Follow-up commits
+- Python `2b925447`, PHP `31a65ae6`, Ruby `32d986a`, Node `36fb9f9b`: kid-less single-key tokens, JWKS max age, UserInfo subject check in both modes
 
 ## Verification
 - CI (Linux, real services) green at the final heads: python 29cfd1e8, php 32663c74, ruby e32093c, node cb605d14 (node grand total 23262 passed, 0 failed; php 7273 tests, 0 failures)

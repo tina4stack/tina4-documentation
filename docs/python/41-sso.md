@@ -143,12 +143,15 @@ Use the tenant-specific v2 issuer. Entra ID has no introspection endpoint, so se
   no introspection endpoint, so it works with providers that do not offer
   introspection, such as Microsoft Entra ID. Python's standard library has no RSA or ECDSA, so install the `cryptography` package (`uv add cryptography`); Tina4 does not add it for you, and `jwks` fails at configuration without it.
 
-In `jwks` mode Tina4 accepts only RS256 and ES256 signatures and requires a `kid`
-in the token header. It checks the issuer, the audience (and `azp` when present),
-`exp` and `nbf` with a leeway of `TINA4_SSO_CLOCK_SKEW` seconds (default 60), and
-the login nonce. Keys are cached; a token signed with a new key makes Tina4 fetch
-the key set again, at most once a minute. UserInfo claims are merged only when
-their `sub` matches the ID token.
+In `jwks` mode Tina4 accepts only RS256 and ES256 signatures. It requires a
+`sub` and checks the issuer, the audience (and `azp` when present), `exp` and
+`nbf` with a leeway of `TINA4_SSO_CLOCK_SKEW` seconds (default 60), and
+the login nonce. A token without a `kid` is accepted only when exactly one
+published key fits its algorithm. Keys are cached for `TINA4_SSO_JWKS_MAX_AGE`
+seconds (default 3600), so a key the provider removes stops working within that
+time; a token signed with a new key makes Tina4 fetch the key set again, at most
+once a minute. In both modes, UserInfo claims are merged only when their `sub`
+matches the verified token.
 
 State, nonce, authorization code, and PKCE verifier are one-use. A mismatch or
 replay creates no identity. A failed refresh removes SSO identity rather than

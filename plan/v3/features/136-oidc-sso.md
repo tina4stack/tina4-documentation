@@ -12,7 +12,7 @@ backend.
   64 (JWT/Auth), 65 (Session), 81 (HTTP client)
 - Dependants: application login/logout and role-based browser authorization
 - Existing ADRs: ADR-0021, ADR-0041, ADR-0056 (Accepted), ADR-0114 (JWKS verification)
-- Shared fixtures: `sso_contract.json` (10 invariant groups), `sso_jwks_contract.json` (7 invariant groups, ADR-0114)
+- Shared fixtures: `sso_contract.json` (10 invariant groups), `sso_jwks_contract.json` (8 invariant groups, ADR-0114)
 - Release line: 3.13.104
 
 ## Why this feature exists
@@ -122,6 +122,7 @@ configuration is:
 - `TINA4_SSO_VERIFY` (`introspection`, the default; or `jwks`, which verifies the ID token against the discovery `jwks_uri` with the runtime's own crypto: ADR-0114)
 - `TINA4_SSO_POST_LOGOUT_REDIRECT_URI` (optional)
 - `TINA4_SSO_CLOCK_SKEW` (default 60, non-negative)
+- `TINA4_SSO_JWKS_MAX_AGE` (default 3600, non-negative; jwks mode refetches signing keys older than this, ADR-0114)
 - `TINA4_SSO_CLAIM_MAP` (optional native object mapping normalized fields/roles/groups)
 
 Provider profiles are documentation/scaffolding recipes that populate these values and,
