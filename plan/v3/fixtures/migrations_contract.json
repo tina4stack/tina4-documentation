@@ -255,6 +255,21 @@
       "cases": [
         "cli_and_orm_paths_identical"
       ]
+    },
+    {
+      "id": "engine-ddl-through-the-public-factory",
+      "adr": "ADR-0113 (tina4-nodejs#227)",
+      "rule": "migrate() on a database opened through the PUBLIC factory (the wrapped adapter an app actually holds, with the query cache enabled) creates tina4_migration with that engine's DDL and applies the file, on the real lab PostgreSQL, MySQL and SQL Server. The engine is read from the adapter's canonical engine name (get_database_type / getDatabaseType), which every wrapper forwards, never from a class name.",
+      "why": "tina4-nodejs#227: Node detected the engine by constructor.name and unwrapped the cache only when the wrapper's name was exactly 'CachedDatabaseAdapter'. The published esbuild bundle names it '_CachedDatabaseAdapter', so every PostgreSQL app got SQLite DDL (AUTOINCREMENT) and could not migrate. Tests drove raw adapters, never the factory, so they stayed green.",
+      "suites": {
+        "python": "tests/test_migration_contract.py",
+        "php": "tests/MigrationContractTest.php",
+        "ruby": "spec/migration_contract_spec.rb",
+        "nodejs": "test/migrationContract.test.ts"
+      },
+      "cases": [
+        "tracking_table_uses_engine_ddl_through_the_public_factory"
+      ]
     }
   ]
 }
