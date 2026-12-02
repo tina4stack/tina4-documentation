@@ -47,4 +47,9 @@ Fixture: `plan/v3/fixtures/sso_jwks_contract.json`.
 - Node (tina4-nodejs#242): `701f6f7` feature + tests, `a38de6e` verification moved to `packages/core/src/ssoJwks.ts`, `cb605d14` verifier loaded lazily (keeps the eager core graph at its 92-module ceiling)
 - Docs (tina4-documentation#232): `47be566` ADR-0114, fixture, plan, chapters
 
-## Status: In Progress
+## Verification
+- CI (Linux, real services) green at the final heads: python 29cfd1e8, php 32663c74, ruby e32093c, node cb605d14 (node grand total 23262 passed, 0 failed; php 7273 tests, 0 failures)
+- Local Windows full runs: every failure also fails on a clean `origin/v3` (absent MySQL/MSSQL/Mongo/Redis/Memcached/Kafka/RabbitMQ/S3, Windows-only server-boot and symlink paths); PHP's full run blocks on two Windows-only hangs (connect-timeout probe, legacy-env guard under `php -S`), so PHP rests on CI
+- Docs `audit` stays red until the framework PRs merge (`TINA4_SSO_CLOCK_SKEW` is read only on these branches)
+
+## Status: Complete (PRs open, awaiting review and merge)
