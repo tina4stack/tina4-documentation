@@ -12,7 +12,8 @@
 - [x] PHP: a forked process leaves connections opened by another pid and opens its own (SQLite exempt)
 - [x] Python: regression suite only (no code change)
 - [x] Fixture invariant `pool-single-connection-lent-exclusively`, CONTRACT-MAP row, ADR-0074 amendment, database + env chapters
-- [ ] Full suites green at final HEAD in all four (lab) and CI green on every PR
+- [x] CI green on every PR at final HEAD (node a517b2e, ruby 66e2418, php 33f8c7e2, python 92f2c3e4, docs)
+- [x] Lab full suites at final HEAD (2026-12-02, real PG/MySQL/MSSQL/Firebird/Mongo): Node 23356 passed / 3 failed, Ruby 9194 examples / 1 failure, PHP 7249 tests / 4 failures, Python 10146 passed / 4 failed + 98 errors. Every failure is outside the change and environmental on the lab: Node `sessionBackendFailure` (fails identically on v3 fdf67bab) and `zeroDependencyInstall` (npm network); Ruby `serve_aux_port_degrades`; PHP `GracefulShutdownTest` pool-mode signal (fails identically with v3's Database.php) and `SessionBackendFailurePolicyTest` EACCES-as-root; Python graph/MQTT services down and a Firebird hang from a concurrent run on the same `.fdb` (Python has no code change). The new suites passed in every lab run.
 
 ## Parity
 | Behaviour | Python | PHP | Ruby | Node |
@@ -41,5 +42,7 @@
 - tina4-ruby 0057349  fix(database): lend the single connection exclusively across threads
 - tina4-php 2b4ba1e3  fix(database): a forked process never uses a connection it inherited
 - tina4-python 92f2c3e4  test(database): pin single-connection isolation under concurrent requests
+- tina4-ruby 66e2418  fix(database): the single-connection lease lends the Database's current driver (adapter-conformance spec swaps the driver)
+- tina4-php 33f8c7e2  test(database): drop curl_close (deprecated since PHP 8.5)
 
-## Status: In Progress (full-suite verification pending)
+## Status: Complete (PRs open: tina4-nodejs#241, tina4-ruby#203, tina4-php#399, tina4-python#347, tina4-documentation#230; two decisions open under Bugs)
