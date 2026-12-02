@@ -96,10 +96,10 @@ $db = new Database("postgres://localhost/mydb", pool: 5);
 
 The `pool` parameter controls how many database connections are maintained:
 
-- `pool: 0` (the default) -- a single connection is used for all queries
-- `pool: N` (where N > 0) -- N connections are created and rotated round-robin across queries
+- `pool: 0` (the default) -- a single connection
+- `pool: N` (where N > 0) -- N connections, opened as they are needed
 
-Pooled connections are thread-safe. Each query is dispatched to the next available connection in the pool. This eliminates contention when multiple route handlers query the database simultaneously.
+The built-in server serves each request in its own process (a forked child, or a pre-forked worker). A process never uses a connection it inherited from its parent: the first query in a child opens that child's own connection, so one request can never run inside, commit or roll back another request's transaction (ADR-0074). SQLite keeps its handle, which shares no server session.
 
 ### Verifying the Connection
 
