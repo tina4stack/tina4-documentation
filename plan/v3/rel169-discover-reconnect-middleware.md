@@ -2,7 +2,7 @@
 
 **Outcome:** tina4-python#336, #337 and #338 are fixed in Python. Each fault is
 checked in PHP, Ruby and Node, and fixed at parity wherever it exists. The rules
-are recorded as ADR-0109, ADR-0110 and ADR-0111, and every new test runs against
+are recorded as ADR-0112, ADR-0110 and ADR-0111, and every new test runs against
 real services and is proven by mutation.
 
 ## Scope
@@ -16,7 +16,7 @@ real services and is proven by mutation.
 - [x] #337 Node: `Database.addConnectHook`, replay in `PostgresAdapter`, server-status gate (including the async `error`-event path), `TINA4_DB_RECONNECT_RETRY`
 - [x] #338 Python: sync app hooks off the loop with ContextVars kept, `async` hooks awaited, `current_route` set first
 - [x] #338 PHP/Ruby/Node: verified; Ruby and Node gain real-server guards
-- [x] ADR-0109, ADR-0110, ADR-0111 plus the decision index; ADR-0016 note
+- [x] ADR-0112, ADR-0110, ADR-0111 plus the decision index; ADR-0016 note
 
 ## Parity
 | Fault | Python | PHP | Ruby | Node |
@@ -48,7 +48,7 @@ real services and is proven by mutation.
 - [ ] OWED (maintainer call): the Firebird adapters in all four have the same silent re-run shape (#337). Needs a real Firebird to verify; no Firebird on the Windows lab box this ran on.
 - [ ] OWED: the dev dashboard does not show `data/.broken/discover_*` markers in any framework (ADR-0016 said it did)
 - [ ] OWED (maintainer call): Node after hooks run after the response is flushed, so ADR-0045's "after `Response` replaces the response" cannot hold in Node (documented in `server.ts`)
-- [ ] OWED: contract fixtures for ADR-0109 and ADR-0110 (`boot_discovery_contract.json`, `reconnect_contract.json`)
+- [ ] OWED: contract fixtures for ADR-0112 and ADR-0110 (`boot_discovery_contract.json`, `reconnect_contract.json`)
 
 ## Commits
 - python `e84f6b37`  #336/#337/#338 fixes and tests; `82effd73` fold the non-retry branches (metrics gate, 500-LOC limit); `f954aae0` refusal tests count only our own app as serving (tina4stack/tina4-python#349)
