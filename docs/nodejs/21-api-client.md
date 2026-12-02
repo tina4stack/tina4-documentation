@@ -175,7 +175,7 @@ Every method returns the same `ApiResult` shape:
 ```typescript
 interface ApiResult {
     http_code: number | null;            // HTTP status code, or null if the request never reached the server
-    body: unknown;                        // Parsed JSON body, or the raw string if not JSON
+    body: unknown;                        // Parsed JSON, else the text, else a Buffer (not valid UTF-8, e.g. an image)
     headers: Record<string, string>;      // Response headers
     error: string | null;                 // Non-null on transport failure or timeout
 }
