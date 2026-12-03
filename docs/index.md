@@ -63,12 +63,13 @@ A lightweight, read-only desktop reviewer that understands your Tina4 layout, le
 <a class="tp-cta" href="/download/code-viewer/">Download the Code Viewer →</a>
 :::
 
-## Current framework release: 3.13.168
+## Current framework release: 3.13.169
 
-PHP is on 3.13.168, a security release that fixes two advisories in the socket server behind
-`tina4 serve` and the official Docker image: one malformed request or WebSocket frame could stop
-or hang it (GHSA-q36h-qvr9-vgj4, GHSA-xwww-f5w8-v9g9). It also brings PHP 8.5 and 8.6 support.
-Python, Ruby and Node.js stay on 3.13.167. [Read the release notes](/php/36-releases.md).
+Python, PHP, Ruby and Node.js are aligned on 3.13.169, a security release that fixes three
+advisories in the WebSocket and streaming servers. Two changes can stop an app that used to start:
+a `src/` file that fails to load now stops a production start, and a database URL option the
+driver can't honour fails at connect. SSO verifies Microsoft Entra ID tokens against the provider's
+keys, and the Docker images run PHP 8.6 and Ruby 4.0. [Read the release notes](/python/36-releases.md).
 
 
 
@@ -98,6 +99,8 @@ Read https://tina4.com/llms.txt and build me a REST API with a Todo model and JW
 No signup, no plugin. [llms.txt](/llms.txt) is a bootstrap protocol written for machines: it tells your assistant to drive the `tina4` CLI, generate the scaffold, and use the built-ins instead of inventing them. That last part is why the output runs.
 
 ## What's new
+
+**v3.13.169 (2026-12-02)** - A security release with three advisories fixed, in all four frameworks. A `src/` file that fails to load stops a production start, and a database URL's options reach the driver, so `sslmode=require` finally encrypts. Concurrent requests keep their own transactions, Entra ID sign-in works, and WebSocket frame and connection limits run everywhere. [full notes](/python/36-releases.md)
 
 **v3.13.168 (2026-12-01)** - PHP only, a security release with two advisories fixed. One malformed request or WebSocket frame can no longer stop or hang `tina4 serve`, a form over `max_input_vars` behaves as it does under PHP-FPM, and PHP 8.5 and 8.6 are supported and tested. [full notes](/php/36-releases.md)
 
