@@ -102,6 +102,21 @@
       "cases": [
         "firebird_unknown_option_is_refused"
       ]
+    },
+    {
+      "id": "secret-option-values-are-redacted",
+      "adr": "ADR-0113",
+      "rule": "Wherever a URL is shown, the VALUE of a secret-valued query option or keyword-DSN key is replaced by `***` and every other key stays readable. A key is secret-valued when its name, case-insensitively, is `pass`, `pwd`, `passwd`, or contains `password`, `secret` or `token` (`sslpassword`, `api_token`, `client_secret`, `PGPASSWORD`). Checked with a real URL carrying each key and a sentinel value: the sentinel is absent from the shared redaction function, every rendering of the DatabaseUrl object, the real connect error against the lab PostgreSQL, a real boot/log line and the real dev MCP env listing; `sslmode=require` is still visible.",
+      "why": "ADR-0113 makes these keys real connection options (libpq keywords pass through in Python, PHP and Ruby), so a URL may carry one; the shared rule masked only `pwd`, `password` and `passwd`.",
+      "suites": {
+        "python": "tests/test_database_url_options_contract.py",
+        "php": "tests/DatabaseUrlOptionsContractTest.php",
+        "ruby": "spec/database_url_options_contract_spec.rb",
+        "nodejs": "test/databaseUrlOptionsContract.test.ts"
+      },
+      "cases": [
+        "secret_valued_url_options_are_redacted_everywhere"
+      ]
     }
   ]
 }
