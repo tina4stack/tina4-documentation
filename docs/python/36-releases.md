@@ -1,5 +1,51 @@
 # Release Notes
 
+## v3.13.169 (2026-12-02) - A server that keeps serving, and a database URL that means what it says
+
+This is a security release with three advisories fixed, and every framework moves to 3.13.169. Read the breaking changes first: two of them can stop an app that used to start.
+
+**Breaking: a file that won't load stops the start.** Outside `TINA4_DEBUG`, a file in `src/` that fails to load now stops startup, and the error names the file. Under PHP-FPM, Apache or `php -S`, every request answers 500 instead. An import-time guard in that file used to be skipped quietly while `/health` answered 200, so the app served without it. Debug and dev reload still log the failure and carry on, so a typo never kills the dev server. `TINA4_STRICT_DISCOVER=false` restores the old behaviour (ADR-0112; python#349, php#404, ruby#207, nodejs#244).
+
+**Breaking: a database URL's query string reaches the driver.** `?sslmode=require` used to be dropped in Python, PHP and Node.js, and the connection went over plain text. The query is now parsed once and handed to the driver, and an option the driver can't honour fails at connect instead of being ignored. That includes `?encrypt=true` on pymssql, pdo_dblib or Ruby, and `?sslmode=prefer` on Node.js. Node.js and Ruby no longer glue the query onto an MSSQL database name, and wherever a URL is shown, the value of a secret option such as `sslpassword` is masked (ADR-0113; python#346, php#403, ruby#201, nodejs#249, python#357, php#409, ruby#212, nodejs#251).
+
+**Node.js: a WebSocket connection is released when the client leaves.** All three WebSocket paths kept a connection open, and counted, after the client closed its side without a close frame. Repeating that needed no login, and the server ran out of sockets. A half-closed connection is now released at once (GHSA-fmhv-22fq-j3p4, high; nodejs#246).
+
+**PHP: the standalone WebSocket server reads an upgrade within a time limit.** `Tina4\WebSocket::start()` read a new connection's upgrade request in the loop that serves everyone else, with no limit of its own. One client that connected and sent nothing held every other client for about a minute, again and again. Each upgrade is now read as it arrives, within 10 seconds and 16 KiB. The built-in `tina4 serve` server wasn't affected (GHSA-4gr9-chq4-jjmm, high; php#407).
+
+**Node.js: an error after a response has started no longer stops the server.** A route that threw after `res.stream()` had sent its first chunk made the error page call `writeHead()` a second time. Nothing caught that, and the whole process exited. The error is now logged and the response ended, and the server keeps serving. PHP no longer appends an error page to a body the handler had already flushed (GHSA-438h-c748-8274, medium; nodejs#250, php#408).
+
+**Concurrent requests keep their own transactions.** With one shared connection, a request's write could commit or roll back another request's open transaction. Node.js and Ruby now lend the connection to one request at a time, and in PHP a forked process never touches a connection it inherited. Python and Ruby leave an inherited connection alone after a fork too, so gunicorn `--preload` and Puma's `preload_app!` are safe. Node.js and Ruby now default to a pool of 10, as ADR-0074 decided and Python already did. A busy pool waits up to `TINA4_DB_POOL_TIMEOUT` (30 seconds) before it fails, and PHP keeps one connection per process (ADR-0074; nodejs#231 via nodejs#247, php#399, ruby#203, ruby#210, python#347, python#355).
+
+**A reconnect replays the session.** After a dropped PostgreSQL connection, the connect hooks run again on the new session, so a `SET` or `set_config` survives (`addConnectHook`, `add_connect_hook`). A statement inside a transaction started with a raw `BEGIN` is never re-run alone, which committed half a transaction in PHP, Ruby and Node.js. `TINA4_DB_RECONNECT_RETRY=false` turns the retry off for apps that keep per-request session state (ADR-0110; python#349, php#404, ruby#207, nodejs#244).
+
+**Sign in with Microsoft Entra ID.** `TINA4_SSO_VERIFY=jwks` checks the ID token's signature against the provider's published keys (its JSON Web Key Set, or JWKS) in all four frameworks:
+- Only RS256 and ES256 are accepted.
+- `iss`, `aud`, `azp`, `exp`, `nbf` and the nonce are checked strictly, within `TINA4_SSO_CLOCK_SKEW` (default 60 seconds).
+- The keys are cached and fetched again after `TINA4_SSO_JWKS_MAX_AGE` (default an hour).
+
+Entra ID has no introspection endpoint, so this is what makes it work (ADR-0114; nodejs#230 via nodejs#242, python#348, php#401, ruby#205).
+
+**WebSocket limits in all four.** `TINA4_WS_MAX_FRAME_SIZE` (1 MiB) refuses an oversized frame on its header, and `TINA4_WS_MAX_CONNECTIONS` (10000) answers 503 to the next upgrade once a server holds that many. Ruby and Node.js gain the frame limit, PHP, Ruby and Node.js gain the connection limit, and Python applies it on its built-in server too (ruby#200, nodejs#239, python#352, python#353, php#405, ruby#208).
+
+**Smaller fixes:**
+- **Route arguments:** a path segment named `request`, `req`, `response` or `res` no longer replaces the handler's own argument (php#398, ruby#202, python#345, nodejs#240).
+- **Binary data:** Node.js `res.stream()` sends binary chunks byte for byte. A buffered `Api` body that isn't valid UTF-8 comes back as bytes (Python) or a `Buffer` (Node.js) instead of garbled text (ADR-0109; nodejs#240, python#345).
+- **Python middleware:** a blocking hook runs in a worker thread and stalls only its own request, and an `async def` hook now actually runs (python#349).
+- **Node.js database:** migrations on PostgreSQL use PostgreSQL's table definition through the bundled adapter (nodejs#249), and AutoCRUD POST works on MySQL and SQL Server (nodejs#252).
+- **Generators:** `generate route reports/sales` works, other generators refuse a nested name before writing anything, and a generate that fails part-way removes what it wrote (nodejs#248, python#350, php#402, ruby#206).
+- **npx:** `npx tina4nodejs` runs again through npm's bin link (nodejs#237, thanks to M1gael).
+- **Docker images:** PHP runs on `php:8.6.0-nts-alpine3.23` (the non-thread-safe build, with mbstring), Ruby on `ruby:4.0.10-alpine3.23`, and Node.js is pinned to `node:24-alpine3.23` (php#400, ruby#204, nodejs#245).
+
+**Behaviour that changed.** Check these before you upgrade:
+- A `src/` file that fails to load stops a production start (`TINA4_STRICT_DISCOVER=false` to opt out).
+- A database URL option the driver can't honour fails at connect.
+- Node.js and Ruby open up to 10 connections by default; set `TINA4_DB_POOL=0` for one.
+- In Python, a lone handler argument named `request` now gets the request, and an `async def` middleware hook that returns `False` now denies the request.
+- Python and Node.js `Api` bodies that aren't valid UTF-8 are bytes, not text.
+- An app that sends WebSocket frames over 1 MiB must raise `TINA4_WS_MAX_FRAME_SIZE`.
+
+Every fix is held down by a real, no-mock test, each one seen to fail without the fix.
+
 ## v3.13.167 (2026-11-30) - Each request keeps its own state, and an escaped path meets the same gate
 
 This is a security release. Seven advisories are fixed, and every fix is in each framework that had the fault. Upgrade all four.

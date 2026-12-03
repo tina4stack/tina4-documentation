@@ -54,7 +54,7 @@ broadcast path crosses); the TRANSPORTS that carry the envelope are features 084
 | Origin allow-list (`TINA4_WS_ALLOWED_ORIGINS`, 403) | yes | yes | yes | yes |
 | Idle reaper (`TINA4_WS_IDLE_TIMEOUT`, close 1001) | standalone only | every path | yes | standalone only |
 | Frame-size cap (`TINA4_WS_MAX_FRAME_SIZE`) | yes | yes | yes | yes |
-| Connection cap (`TINA4_WS_MAX_CONNECTIONS`, 503) | every path | every path | yes | no (WS-07) |
+| Connection cap (`TINA4_WS_MAX_CONNECTIONS`, 503) | every path | every path | yes | every path |
 | Resilient broadcast (prune dead, never abort rest) | yes | yes | yes | yes |
 | Rooms: join/leave/broadcast/get/count | yes | yes | yes | yes |
 | Send-to-one manager method | `send_to` | `sendTo` | `send_to` | `sendTo` |
@@ -103,7 +103,7 @@ missing in two languages, the client-mask requirement is enforced nowhere, and t
 3. AUTH: for a `secured` route, run `ws_authorized` (a valid JWT via one of three transports); reject
    401 on failure; on success carry the verified payload to `conn.auth`. (Python: this step runs on the
    integrated server paths, NOT the standalone `WebSocketServer` - WS-01.)
-4. CAPS: reject 503 once `TINA4_WS_MAX_CONNECTIONS` is reached (Python, PHP, Ruby; Node pending - WS-07).
+4. CAPS: reject 503 once `TINA4_WS_MAX_CONNECTIONS` is reached (all four since 3.13.169).
 5. ACCEPT: compute the accept key, send 101, register the connection, fire `on_connect`.
 6. FRAME LOOP: decode client frames (unmasking if masked), reassemble fragments (Python/PHP), answer a
    ping with a pong, tear down on close; stamp last-activity for the reaper.
@@ -119,7 +119,7 @@ missing in two languages, the client-mask requirement is enforced nowhere, and t
 | `TINA4_WS_ALLOWED_ORIGINS` | unset = allow all | comma-separated exact-origin allow-list; set -> 403 on mismatch/missing Origin | all four |
 | `TINA4_WS_IDLE_TIMEOUT` | `0` (disabled) | seconds; reaper closes idle connections with 1001 | all four (wired everywhere only in PHP/Ruby - WS-02) |
 | `TINA4_WS_MAX_FRAME_SIZE` | `1048576` (1 MiB) | inbound frame-size cap, checked on the frame header (a 64-bit length with the top bit set is refused too) | all four (PHP 3.13.168; Ruby, Node 3.13.169) |
-| `TINA4_WS_MAX_CONNECTIONS` | `10000` | connection cap: the upgrade past it gets 503 before the handshake; a closed connection frees its slot | Python (standalone + built-in), PHP, Ruby (3.13.169); Node pending - WS-07 |
+| `TINA4_WS_MAX_CONNECTIONS` | `10000` | connection cap: the upgrade past it gets 503 before the handshake; a closed connection frees its slot | Python (standalone + built-in), PHP, Ruby, Node (3.13.169) |
 | `TINA4_WS_MAX_BACKLOG` | `1048576` | outbound slow-client socket-backlog cap; drop+close past it | Node only - WS-07 |
 | `TINA4_WS_PORT` | `8080` | standalone-server listen port | PHP, Node (Python/Ruby use a constructor default) |
 | `TINA4_WS_BACKPLANE` | unset = none | `redis` or `nats`; any other value RAISES | all four (features 084/085) |
@@ -152,7 +152,7 @@ means "no restriction" for the allow-list and the framework default for the caps
 - RESOURCE CAPS (WS-07): the inbound frame-size cap (`TINA4_WS_MAX_FRAME_SIZE`, default 1 MiB,
   checked on the frame header) is in all four (PHP since 3.13.168, Ruby and Node since 3.13.169). The
   connection cap (`TINA4_WS_MAX_CONNECTIONS` -> 503 on the upgrade, default 10000) is in Python (now
-  on the built-in server as well as the standalone one), PHP and Ruby since 3.13.169; Node is pending.
+  on the built-in server as well as the standalone one), PHP, Ruby and Node since 3.13.169.
   PHP counts the process that owns the sockets: in a `TINA4_SERVE_WORKERS` pool the cap is per worker.
 - BROADCAST is RESILIENT in all four: a send to a dead or slow client is caught, logged and the client
   pruned, and the loop continues - one bad socket never aborts a fan-out.
@@ -192,7 +192,7 @@ connection logic behind the same registration surface.
 | WS-04 | Fragmentation reassembly (`OP_CONTINUATION`) is ABSENT in Node (`websocket.ts`: constant defined, no case, `frame.fin` ignored) and Ruby (`websocket.rb:767`: FIN never read, no 0x0 branch) - a conformant client that fragments a large message produces corrupt/partial messages. Ruby also DROPS inbound binary (0x2) and always sends the text opcode (0x1). Python/PHP reassemble. | Node and Ruby reassemble continuation frames (buffer until FIN); Ruby handles the binary opcode inbound and outbound. Match the Python/PHP reference. FIX NODE + RUBY. |
 | WS-05 | Client-MASK is not enforced in any framework: an unmasked client frame is accepted instead of failing the connection with 1002 (RFC 6455 5.1). `CLOSE_PROTOCOL_ERROR`/`1002` is defined but never sent for this. | All four close 1002 on an unmasked client frame. Uniform fix (low severity - browsers always mask - but it belongs in the fixture). |
 | WS-06 | Surface asymmetry: `get_room_connections` returns client-ID STRINGS on the standalone manager but connection OBJECTS on the integrated manager, within BOTH PHP and Node; `roomCount` exists only on the standalone class in PHP. Python/Ruby return objects and expose `room_count` on the engine. | Standardise `get_room_connections` to return connection objects everywhere (presence rosters need the object; the id is on it); expose `room_count` on both managers. |
-| WS-07 | SECURITY-ADJACENT: the connection cap (`TINA4_WS_MAX_CONNECTIONS` -> 503) is in Python, PHP and Ruby (3.13.169); Node is pending. (The inbound frame-size cap, `TINA4_WS_MAX_FRAME_SIZE`, is closed: all four since 3.13.169.) Node has an outbound `TINA4_WS_MAX_BACKLOG` the others lack. | Node adopts `TINA4_WS_MAX_CONNECTIONS` (PHP/Ruby done, `TINA4_WS_MAX_FRAME_SIZE` done); consider `TINA4_WS_MAX_BACKLOG` cross-framework. Python is the master here. |
+| WS-07 | SECURITY-ADJACENT: the connection cap (`TINA4_WS_MAX_CONNECTIONS` -> 503) is in all four since 3.13.169. (The inbound frame-size cap, `TINA4_WS_MAX_FRAME_SIZE`, is closed: all four since 3.13.169.) Node has an outbound `TINA4_WS_MAX_BACKLOG` the others lack. | `TINA4_WS_MAX_CONNECTIONS` and `TINA4_WS_MAX_FRAME_SIZE` done in all four (3.13.169); consider `TINA4_WS_MAX_BACKLOG` cross-framework. Python is the master here. |
 | WS-08 | No `websocket_contract.json`; no CONTRACT-MAP row; no ADR. The cluster is proven only per-framework and unevenly. A prose spec exists (`14-WEBSOCKET-SPEC.md`) but no executable oracle. | Add `websocket_contract.json` gating the handshake, per-route auth, origin allow-list, the reaper, resilient broadcast, rooms and the backplane envelope; add the first WS ADR ratifying the security contract. |
 
 ## Owner decisions
@@ -208,7 +208,7 @@ SECURITY coverage or the framing completeness, and several are "fix the outlier,
 3. FRAGMENTATION + BINARY (WS-04): Node and Ruby reassemble `OP_CONTINUATION`; Ruby handles the binary
    opcode. Match Python/PHP.
 4. CLIENT-MASK ENFORCEMENT (WS-05): all four close 1002 on an unmasked client frame.
-5. RESOURCE CAPS (WS-07): Node adopts `TINA4_WS_MAX_CONNECTIONS` (Python, PHP, Ruby done in 3.13.169).
+5. RESOURCE CAPS (WS-07): done - `TINA4_WS_MAX_CONNECTIONS` in all four (3.13.169).
    `TINA4_WS_MAX_FRAME_SIZE` is done in all four (3.13.169).
 6. ROOM API (WS-06): `get_room_connections` returns connection objects; `room_count` on both managers.
 7. BACKPLANE DEP (WS-03): reuse the zero-dep RESP client for the Redis backplane in Python/Ruby/Node
