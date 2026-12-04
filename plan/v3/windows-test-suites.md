@@ -93,6 +93,13 @@ language-specific work is planned in each repo's `plan/windows-test-suite.md`.
       4 == 0", W-python). Each framework now gets its own Redis/Valkey index
       (1-4; auth Redis 11-14, clear of CI's 3) and its own memcached (24127-24130).
       Verified: keys do not cross Redis indexes or memcached instances.
+- [x] Kafka advertised `EXTERNAL://localhost:24114`; on Windows `localhost` resolves
+      to ::1 first and the port is bound to 127.0.0.1 only, so every post-bootstrap
+      connect waited ~2s for the IPv6 refusal (W-php: 2.043s vs 0.002s), breaking
+      the deadline tests. Now advertises `127.0.0.1:24114`. Verified with a raw
+      Metadata request from the host: advertised `127.0.0.1:24114`, connect
+      0.5-1.0ms (was 2024-2069ms); in-container `localhost:9092` still creates topics.
+      No other host-facing service advertises or redirects to `localhost`.
 - [ ] ROOT CAUSE of the memcached skew is not fixed: the Docker Desktop WSL2 VM
       (kernel 6.6.87.2, clocksource `tsc`) runs its MONOTONIC clock about 5% slow
       while its wall clock is corrected; measured -3s to -9s over 134s. So a restart

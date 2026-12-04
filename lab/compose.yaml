@@ -251,11 +251,15 @@ services:
     volumes: [rabbitmq-data:/var/lib/rabbitmq]
     healthcheck: {test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 10s, timeout: 10s, retries: 30}
 
-  # Two listeners. HOST clients use EXTERNAL on 24114 (advertised as
-  # localhost:24114, so the metadata a client gets back points at the published
-  # port). PLAINTEXT on 9092 stays for `docker exec tina4-lab-kafka
-  # kafka-topics.sh --bootstrap-server localhost:9092`, which the PHP and Node
-  # suites run inside the container to create topics.
+  # Two listeners. HOST clients use EXTERNAL on 24114, advertised as
+  # 127.0.0.1:24114 - an IP, NOT "localhost". Every client reconnects to the
+  # advertised address after bootstrap, and on Windows "localhost" resolves to ::1
+  # first; the port is published on 127.0.0.1 only, so each connect waited about 2s
+  # for the IPv6 refusal before falling back (measured 2026-12-05: 2.02-2.07s via
+  # localhost against 0.002s via 127.0.0.1), which broke the Kafka deadline tests.
+  # PLAINTEXT on 9092 stays for `docker exec tina4-lab-kafka kafka-topics.sh
+  # --bootstrap-server localhost:9092`, which the PHP and Node suites run INSIDE
+  # the container to create topics (inside, localhost is the broker itself).
   kafka:
     <<: *common
     image: apache/kafka:3.7.0
@@ -265,7 +269,7 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:24114,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,EXTERNAL://localhost:24114
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,EXTERNAL://127.0.0.1:24114
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
