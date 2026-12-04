@@ -62,11 +62,12 @@
     {
       "id": "provider-verification-fails-closed",
       "adr": "ADR-0056",
-      "rule": "Wrong issuer/audience, inactive/expired tokens, bad state and replay create no authenticated Session.",
+      "rule": "Wrong issuer/audience, inactive/expired tokens, bad state and replay create no authenticated Session. The callback compares the state before it consumes the pending sign-in: a wrong state fails and leaves the pending sign-in in place, so the real callback can still complete; a replayed callback whose pending sign-in was already consumed fails, and no pending data remains.",
       "suites": {"python": "tests/test_sso_contract.py", "php": "tests/SsoContractTest.php", "ruby": "spec/sso_contract_spec.rb", "nodejs": "test/ssoContract.test.ts"},
       "proposed_cases": [
         {"name": "wrong issuer audience and revoked token fail callback", "given": "real tokens from a second realm/client and a revoked token", "when": "verification runs", "then": "no identity is stored", "guards_against": "signature-only acceptance"},
-        {"name": "bad state and replayed callback fail", "given": "wrong state then consumed real callback", "when": "callback runs", "then": "both fail and pending data is gone", "guards_against": "login CSRF and replay", "mutation_witness": "skip state comparison"}
+        {"name": "wrong state fails and the pending sign-in survives", "given": "a pending sign-in started by a real login", "when": "the callback runs with a wrong state, then with the real state and code", "then": "the wrong-state callback fails and stores no identity; the pending sign-in is still there and the real callback completes", "guards_against": "a cross-site callback cancelling a sign-in in progress", "mutation_witness": "consume the pending sign-in before comparing the state"},
+        {"name": "replayed callback fails and pending data is gone", "given": "a real callback that already completed and consumed its pending sign-in", "when": "the same callback is sent again", "then": "it fails, no identity is stored by it, and no pending sign-in data remains", "guards_against": "callback replay", "mutation_witness": "keep the pending sign-in after a completed callback"}
       ]
     },
     {

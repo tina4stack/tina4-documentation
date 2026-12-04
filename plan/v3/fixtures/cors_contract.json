@@ -10,8 +10,10 @@
     "",
     "What a same-origin request is: the request's Origin header, normalised to",
     "scheme://host[:port] with the default port dropped, equals the request's own",
-    "origin (its scheme - x-forwarded-proto aware, the same detector the session",
-    "cookie trusts - and its Host). Browsers send Origin on every same-origin",
+    "origin (its scheme and Host - the same detector the session cookie trusts;",
+    "forwarded headers such as X-Forwarded-Proto and X-Forwarded-Host count only",
+    "when the socket peer is listed in TINA4_TRUSTED_PROXIES). Browsers send",
+    "Origin on every same-origin",
     "POST, PUT, PATCH and DELETE, so the header's presence alone never makes a",
     "request cross-origin.",
     "",
@@ -58,7 +60,7 @@
     {
       "id": "cors-same-origin-is-not-a-cors-event",
       "adr": "ADR-0066",
-      "rule": "A request whose Origin equals its own origin (scheme and host, default port dropped) produces no CORS warning and no Access-Control-* header - both with no policy configured and with a policy that lists only some other origin. A request whose Origin differs only by port or scheme is cross-origin.",
+      "rule": "A request whose Origin equals its own origin (scheme and host, default port dropped; forwarded headers count toward the request's own origin only when the socket peer is listed in TINA4_TRUSTED_PROXIES, ADR-0082 s2) produces no CORS warning and no Access-Control-* header - both with no policy configured and with a policy that lists only some other origin. A request whose Origin differs only by port or scheme is cross-origin.",
       "why": "Issue #139: the unconfigured-CORS warning fired on an app's own single-page front end saving a form, because the check was 'Origin is present' instead of 'Origin is foreign'. The fix must silence the warning without turning same-origin into a grant.",
       "suites": {
         "python": "tests/test_cors_contract.py",

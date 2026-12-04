@@ -6,10 +6,12 @@
     "Claim values: '$issuer' is the test server's issuer URL, '$client_id' is configuration.client_id, '$nonce' is the nonce from the login URL, '$now+N' / '$now-N' are integer seconds from the current time. A claim listed in 'remove' is deleted from the base claims.",
     "Token 'key' names a key in 'keys' to sign with. 'hmac_secret_from' signs HS256 with that key's public SPKI PEM as the HMAC secret (the algorithm-confusion attack). alg 'none' carries an empty signature. 'kid' null means the header has no kid. 'tamper': 'payload' re-encodes the payload with sub changed after signing.",
     "'error' is a substring every framework's SsoError message must contain, so failures read the same in all four.",
+    "2026-12-04 (owner, ADR-0114 amendment): iat is required in both modes and may lie no more than the clock skew in the future; introspection mode checks the ID token's iss, aud/azp, exp, iat, sub and nonce and leaves the signature to TLS (OpenID Connect Core 3.1.3.7); an introspection answer without sub takes the ID token's sub, and UserInfo must match it; JWKS signature verification stays the TINA4_SSO_VERIFY=jwks choice. The invariant id-token-iat-and-introspection-claims is OWED: its cases are proposed_cases until the four suites name them.",
     "A case or step may carry 'publish' (the key names the JWKS holds before it runs), 'options' (extra Sso options, e.g. jwks_max_age) and 'sleep_seconds' (real wall-clock wait, for the cache max age). 'verify': 'introspection' cases use the provider's introspection endpoint, client_secret 'tina4-secret', and 'introspection_response' (minus any 'remove_introspection' claims)."
   ],
   "version": 1,
   "decided": "2026-12-02",
+  "amended": "2026-12-04",
   "adr": "ADR-0114",
   "configuration": {
     "verify": "jwks",
@@ -94,7 +96,7 @@
     {
       "id": "id-token-claims-are-strict",
       "adr": "ADR-0114",
-      "rule": "sub is a required non-empty string; iss equals the issuer exactly; aud contains the client id; azp, when present, equals it; exp is a required number and now < exp + skew; nbf, when present, is a number and now >= nbf - skew; nonce equals the login nonce; UserInfo merges only when its sub equals the ID token's sub.",
+      "rule": "sub is a required non-empty string; iss equals the issuer exactly; aud contains the client id; azp, when present, equals it; exp is a required number and now < exp + skew; iat is a required number and iat <= now + skew; nbf, when present, is a number and now >= nbf - skew; nonce equals the login nonce; UserInfo merges only when its sub equals the ID token's sub.",
       "suites": {"python": "tests/test_sso_jwks_contract.py", "php": "tests/SsoJwksContractTest.php", "ruby": "spec/sso_jwks_contract_spec.rb", "nodejs": "test/ssoJwksContract.test.ts"},
       "cases": [
         {"name": "token without a subject is rejected", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "remove": ["sub"]}, "expect": "reject", "error": "no subject", "guards_against": "UserInfo supplying an unverified subject"},
@@ -167,13 +169,30 @@
     {
       "id": "userinfo-subject-must-match-the-verified-token",
       "adr": "ADR-0114",
-      "rule": "In introspection mode too, UserInfo is merged only when its sub equals the introspected subject; an introspection response without a sub takes the UserInfo subject. Login and refresh both apply it.",
+      "rule": "In introspection mode too, UserInfo is merged only when its sub equals the subject; an introspection response without a sub takes the ID token's sub (ADR-0114 amendment 2026-12-04), and UserInfo must match it. Login and refresh both apply it.",
       "suites": {"python": "tests/test_sso_jwks_contract.py", "php": "tests/SsoJwksContractTest.php", "ruby": "spec/sso_jwks_contract_spec.rb", "nodejs": "test/ssoJwksContract.test.ts"},
       "cases": [
         {"name": "introspection userinfo for the same subject is merged", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept"},
         {"name": "introspection userinfo for another subject is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "userinfo": {"sub": "someone-else"}, "expect": "reject", "error": "UserInfo subject", "mutation_witness": "merge userinfo without the subject check"},
-        {"name": "introspection without a subject takes the userinfo subject", "verify": "introspection", "remove_introspection": ["sub"], "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept"},
+        {"name": "introspection without a subject takes the userinfo subject", "verify": "introspection", "remove_introspection": ["sub"], "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept", "note": "Name kept because the four suites pin it. Under the 2026-12-04 amendment the subject comes from the ID token (subject-1) and the UserInfo sub (subject-1) matches it, so the outcome is still accept."},
         {"name": "introspection refresh with userinfo for another subject clears sso", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "refresh_userinfo": {"sub": "someone-else"}, "expect": "reject", "error": "UserInfo subject"}
+      ]
+    },
+    {
+      "id": "id-token-iat-and-introspection-claims",
+      "adr": "ADR-0114 (amendment 2026-12-04)",
+      "rule": "iat is required in both modes: a number, and no more than the clock skew in the future (iat <= now + skew). Introspection mode checks the ID token's iss, aud/azp, exp, iat, sub and nonce with the same clock skew, and leaves the signature to TLS (OpenID Connect Core 3.1.3.7): the token comes straight from the token endpoint. When the introspection answer carries a sub, the ID token's sub must equal it; when it has no sub, the ID token's sub is used, and UserInfo must match it. JWKS signature verification stays the TINA4_SSO_VERIFY=jwks choice. OWED: proposed cases; no named suite yet.",
+      "proposed_cases": [
+        {"name": "token without iat is rejected", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "remove": ["iat"]}, "expect": "reject", "error": "iat is missing or invalid"},
+        {"name": "token with a non numeric iat is rejected", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iat": "1700000000"}}, "expect": "reject", "error": "iat is missing or invalid"},
+        {"name": "token issued beyond the clock skew in the future is rejected", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iat": "$now+600"}}, "expect": "reject", "error": "issued in the future", "mutation_witness": "drop the iat check"},
+        {"name": "token issued within the clock skew in the future is accepted", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iat": "$now+30"}}, "expect": "accept", "mutation_witness": "ignore the clock skew for iat"},
+        {"name": "introspection token without iat is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "remove": ["iat"]}, "expect": "reject", "error": "iat is missing or invalid"},
+        {"name": "introspection token issued in the future is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iat": "$now+600"}}, "expect": "reject", "error": "issued in the future"},
+        {"name": "introspection token with a wrong issuer is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iss": "https://issuer.invalid"}}, "expect": "reject", "error": "issuer mismatch"},
+        {"name": "introspection token for another subject is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"sub": "someone-else"}}, "expect": "reject"},
+        {"name": "introspection without a subject rejects userinfo for another subject", "verify": "introspection", "remove_introspection": ["sub"], "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "userinfo": {"sub": "someone-else"}, "expect": "reject", "error": "UserInfo subject", "mutation_witness": "take the UserInfo subject when introspection has none"},
+        {"name": "introspection mode does not fetch the jwks", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept", "jwks_fetches": 0, "note": "the signature is left to TLS in this mode"}
       ]
     },
     {
