@@ -88,5 +88,6 @@ language-specific work is planned in each repo's `plan/windows-test-suite.md`.
 
 ## Commits
 - 79fa136  Add the tina4-lab: one compose file for every test service (lab/, ADR-0038 S3 amendment, this plan)
+- 58284be  Opt the lab MSSQL URL into trustServerCertificate (lab-only, ADR-0113)
 
 ## Status: In Progress
