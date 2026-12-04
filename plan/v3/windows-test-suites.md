@@ -116,5 +116,6 @@ language-specific work is planned in each repo's `plan/windows-test-suite.md`.
 - 58284be  Opt the lab MSSQL URL into trustServerCertificate (lab-only, ADR-0113)
 - 47455d9  Add lab/check: restart memcached when its clock drifts from the host
 - ed29ddf  Give each framework its own Redis/Valkey index and its own memcached
+- b121337  Advertise Kafka's host listener as 127.0.0.1, not localhost
 
 ## Status: In Progress
