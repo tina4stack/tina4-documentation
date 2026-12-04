@@ -142,3 +142,6 @@ data/
 docs/public/llms-full.txt
 __pycache__/
 *.pyc
+
+# tina4-lab generated state (certificates written by lab/up)
+lab/.state/

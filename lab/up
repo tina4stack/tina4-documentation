@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Code Infinity
+# SPDX-License-Identifier: MPL-2.0
+#
+# Start every service the four Tina4 suites need and wait until each is healthy.
+#
+#   bash lab/up                 everything
+#   bash lab/up postgres redis  just those (and what they depend on)
+#
+# Healthy means ready for the suites: the healthchecks in compose.yaml create the
+# per-framework databases and initiate the Mongo replica set before they pass.
+# MinIO's image has no shell, so its health is probed from here.
+#
+# Works from Git Bash on Windows, and from bash on Linux and macOS.
+# Exit status is non-zero, naming the service, if anything is not healthy.
+set -uo pipefail
+
+LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export TINA4_LAB_STATE="${TINA4_LAB_STATE:-$LAB/.state}"
+mkdir -p "$TINA4_LAB_STATE/certs"
+
+compose() { docker compose -f "$LAB/compose.yaml" "$@"; }
+
+docker info >/dev/null 2>&1 || { echo "!! docker is not reachable - start Docker Desktop / dockerd first" >&2; exit 1; }
+
+echo "== tina4-lab: starting (first run builds MinIO from source and pulls ~25 images) =="
+# --wait blocks until every service with a healthcheck is healthy and every
+# other one is running; a service that exhausts its retries fails the command.
+if ! compose up -d --build --quiet-pull --wait --wait-timeout "${TINA4_LAB_WAIT:-900}" "$@"; then
+  echo >&2
+  echo "!! not every service became healthy:" >&2
+  compose ps -a --format 'table {{.Name}}\t{{.State}}\t{{.Status}}' >&2
+  exit 1
+fi
+
+# MinIO (FROM scratch: nothing inside to run a probe with).
+if [ $# -eq 0 ] || printf '%s\n' "$@" | grep -qx minio; then
+  printf '.. minio: waiting for /minio/health/live'
+  ok=0
+  for _ in $(seq 1 60); do
+    if curl -sf -o /dev/null http://127.0.0.1:24115/minio/health/live; then ok=1; break; fi
+    printf '.'; sleep 2
+  done
+  echo
+  [ "$ok" = 1 ] || { echo "!! minio never became healthy" >&2; compose logs --tail 40 minio >&2; exit 1; }
+fi
+
+echo
+compose ps --format 'table {{.Name}}\t{{.Status}}\t{{.Ports}}'
+echo
+echo "== tina4-lab: all services healthy =="
+echo "   bash:        . \"$LAB/lab-env.sh\" [python|php|ruby|nodejs]"
+echo "   PowerShell:  . \"$LAB/lab-env.ps1\" [python|php|ruby|nodejs]"
