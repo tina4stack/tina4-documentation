@@ -88,12 +88,19 @@ language-specific work is planned in each repo's `plan/windows-test-suite.md`.
       which broke the >30-day absolute-TTL tests. `lab/check` (run by `lab/up`)
       compares `stats` time with the host and restarts memcached past 2s, logging
       to `.state/check.log`. Verified: it found -3s, restarted, and re-measured 0s.
+- [x] Concurrent suites wiped each other's cache: all four use the prefix
+      `tina4:cache:` and clear() deletes under it ("a cleared cache must report zero:
+      4 == 0", W-python). Each framework now gets its own Redis/Valkey index
+      (1-4; auth Redis 11-14, clear of CI's 3) and its own memcached (24127-24130).
+      Verified: keys do not cross Redis indexes or memcached instances.
 - [ ] ROOT CAUSE of the memcached skew is not fixed: the Docker Desktop WSL2 VM
       (kernel 6.6.87.2, clocksource `tsc`) runs its MONOTONIC clock about 5% slow
       while its wall clock is corrected; measured -3s to -9s over 134s. So a restart
       holds for only about 40-60s. Fix: the VM clock source (e.g.
       `clocksource=hyperv_clocksource_tsc_page`), which is a system change and restarts
-      every container on the box. That decision is the maintainer's.
+      every container on the box. Owner's decision: option (b). The TTL tests measure
+      the server's drift and tag themselves `[needs:memcached-clock-in-sync]` when it
+      is out; lab/check stays as it is (shared memcached only).
 - [ ] The ODBC cases need the psqlODBC client driver ("PostgreSQL Unicode(x64)")
       on the Windows host; not installed on this box. A host install, not a lab service.
 

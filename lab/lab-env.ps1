@@ -37,6 +37,12 @@ if ($fw) {
 } else {
     $pgDb = 'tina4_py'; $sqlDb = 'tina4_test'; $fdb = 'test.fdb'; $pgDb2 = 'tina4_analytics'
 }
+# Cache isolation (see lab-env.sh): Redis/Valkey index none->0, py 1, php 2, rb 3, node 4;
+# auth Redis none->3, fw 11-14; memcached none->24109, fw 24127-24130.
+$rdb = switch ($fw) { 'py' { 1 } 'php' { 2 } 'rb' { 3 } 'node' { 4 } default { 0 } }
+$redisSfx = if ($fw) { "/$rdb" } else { '' }
+$authDb = if ($fw) { $rdb + 10 } else { 3 }
+$mcPort = if ($fw) { [string](24126 + $rdb) } else { '24109' }
 $mssqlPw = if ($fw -eq 'php') { 'TinaSQL123%21Secure' } else { 'TinaSQL123!Secure' }
 $mongoPort = if ($env:TINA4_LAB_MONGO_RS -eq '1') { '24111' } else { '24110' }
 $odbcDriver = if ($IsLinux -or $IsMacOS) { 'PostgreSQL Unicode' } else { 'PostgreSQL Unicode(x64)' }
@@ -85,14 +91,14 @@ $vars = [ordered]@{
 
     TINA4_TEST_REDIS_HOST         = '127.0.0.1'
     TINA4_TEST_REDIS_PORT         = '24106'
-    TINA4_TEST_REDIS_URL          = 'redis://127.0.0.1:24106'
-    TINA4_TEST_REDIS_AUTH_URL     = 'redis://:s3cret@127.0.0.1:24107/3'
+    TINA4_TEST_REDIS_URL          = "redis://127.0.0.1:24106$redisSfx"
+    TINA4_TEST_REDIS_AUTH_URL     = "redis://:s3cret@127.0.0.1:24107/$authDb"
     TINA4_TEST_VALKEY_HOST        = '127.0.0.1'
     TINA4_TEST_VALKEY_PORT        = '24108'
-    TINA4_TEST_VALKEY_URL         = 'redis://127.0.0.1:24108'
+    TINA4_TEST_VALKEY_URL         = "redis://127.0.0.1:24108$redisSfx"
     TINA4_TEST_MEMCACHED_HOST     = '127.0.0.1'
-    TINA4_TEST_MEMCACHED_PORT     = '24109'
-    TINA4_TEST_MEMCACHED_URL      = 'memcached://127.0.0.1:24109'
+    TINA4_TEST_MEMCACHED_PORT     = $mcPort
+    TINA4_TEST_MEMCACHED_URL      = "memcached://127.0.0.1:$mcPort"
 
     TINA4_TEST_MONGO_HOST         = '127.0.0.1'
     TINA4_TEST_MONGO_PORT         = $mongoPort

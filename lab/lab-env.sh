@@ -52,11 +52,24 @@ case "${1:-}" in
   *) echo "lab-env.sh: unknown framework '$1' (python|php|ruby|nodejs)" >&2; return 1 2>/dev/null || exit 1 ;;
 esac
 
+# Cache isolation. All four frameworks' cache backends share the key prefix
+# "tina4:cache:" and clear() deletes everything under it, so two suites on one
+# Redis database wipe each other ("a cleared cache must report zero: 4 == 0").
+# Each framework therefore gets its own Redis / Valkey database index and its own
+# memcached instance (memcached has no namespaces; a flush empties the server).
+#   plain Redis + Valkey index: none -> db 0 (CI), python 1, php 2, ruby 3, nodejs 4
+#   auth Redis index:           none -> 3 (CI), python 11, php 12, ruby 13, nodejs 14
+#     (the auth Redis is its own server; 11-14 keep clear of CI's 3, which a
+#     no-argument run uses, so no framework shares a database with it)
+#   memcached port:             none -> 24109 (CI), python 24127, php 24128, ruby 24129, nodejs 24130
 if [ -n "$_fw" ]; then
   _pg_db="tina4_$_fw"; _sql_db="tina4_test_$_fw"; _fdb="tina4_$_fw.fdb"
   case "$_fw" in rb) _pg_db2=tina4_rb2 ;; node) _pg_db2=tina4_py ;; *) _pg_db2=tina4_analytics ;; esac
+  case "$_fw" in py) _rdb=1 ;; php) _rdb=2 ;; rb) _rdb=3 ;; node) _rdb=4 ;; esac
+  _redis_sfx="/$_rdb"; _auth_db=$((_rdb + 10)); _mc_port=$((24126 + _rdb))
 else
   _pg_db=tina4_py; _sql_db=tina4_test; _fdb=test.fdb; _pg_db2=tina4_analytics
+  _redis_sfx=""; _auth_db=3; _mc_port=24109
 fi
 
 # ---- the gate ---------------------------------------------------------------
@@ -100,14 +113,17 @@ export TINA4_TEST_ODBC_DSN="DRIVER={$_odbc_driver};SERVER=127.0.0.1;PORT=24101;D
 export TINA4_TEST_ODBC_AUTH_DSN="DRIVER={$_odbc_driver};SERVER=127.0.0.1;PORT=24101;DATABASE=tina4_odbc"
 export TINA4_TEST_ODBC_USERNAME=tina4 TINA4_TEST_ODBC_PASSWORD=tina4
 
-# ---- Redis 7 (24106), auth Redis (24107), Valkey 8 (24108), memcached 1.6 (24109)
+# ---- Redis 7 (24106), auth Redis (24107), Valkey 8 (24108), memcached 1.6 (24109,
+#      per framework 24127-24130). Indexes and ports: see "Cache isolation" above.
+# _HOST/_PORT carry no index: a test that builds its own URL from them lands in
+# db 0, shared by everyone. Read the _URL.
 export TINA4_TEST_REDIS_HOST=127.0.0.1 TINA4_TEST_REDIS_PORT=24106
-export TINA4_TEST_REDIS_URL="redis://127.0.0.1:24106"
-export TINA4_TEST_REDIS_AUTH_URL="redis://:s3cret@127.0.0.1:24107/3"
+export TINA4_TEST_REDIS_URL="redis://127.0.0.1:24106$_redis_sfx"
+export TINA4_TEST_REDIS_AUTH_URL="redis://:s3cret@127.0.0.1:24107/$_auth_db"
 export TINA4_TEST_VALKEY_HOST=127.0.0.1 TINA4_TEST_VALKEY_PORT=24108
-export TINA4_TEST_VALKEY_URL="redis://127.0.0.1:24108"
-export TINA4_TEST_MEMCACHED_HOST=127.0.0.1 TINA4_TEST_MEMCACHED_PORT=24109
-export TINA4_TEST_MEMCACHED_URL="memcached://127.0.0.1:24109"
+export TINA4_TEST_VALKEY_URL="redis://127.0.0.1:24108$_redis_sfx"
+export TINA4_TEST_MEMCACHED_HOST=127.0.0.1 TINA4_TEST_MEMCACHED_PORT="$_mc_port"
+export TINA4_TEST_MEMCACHED_URL="memcached://127.0.0.1:$_mc_port"
 
 # ---- MongoDB 7 (24110); MongoDB 8 replica set rs0 (24111) ----------------------
 if [ "${TINA4_LAB_MONGO_RS:-}" = "1" ]; then _mongo_port=24111; else _mongo_port=24110; fi
@@ -175,4 +191,4 @@ fi
 
 [ -s "$_lab_ca" ] || echo "lab-env.sh: warning: $_lab_ca is missing - run lab/up first" >&2
 echo "tina4-lab env loaded (${1:-CI names}); HOME=$HOME" >&2
-unset _lab_dir _lab_native _lab_state _lab_ca _fw _pg_db _pg_db2 _sql_db _fdb _odbc_driver _mssql_pw _mongo_port _lab_home
+unset _lab_dir _lab_native _lab_state _lab_ca _fw _pg_db _pg_db2 _sql_db _fdb _odbc_driver _mssql_pw _mongo_port _rdb _redis_sfx _auth_db _mc_port _lab_home

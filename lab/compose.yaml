@@ -9,7 +9,7 @@
 #   bash lab/down        stop it (volumes kept); `bash lab/down --volumes` wipes data
 #   . lab/lab-env.sh [python|php|ruby|nodejs]    (PowerShell: . lab\lab-env.ps1)
 #
-# PORTS live in one dedicated block, 127.0.0.1:24101-24126, so the lab never
+# PORTS live in one dedicated block, 127.0.0.1:24101-24130, so the lab never
 # fights another project for 5432 / 6379 / 27017 / 9100. Every port is bound to
 # loopback only: nothing here is reachable from the network. The suites find
 # every service through the canonical TINA4_TEST_* names (ADR-0038) that
@@ -165,7 +165,11 @@ services:
     ports: ["127.0.0.1:24108:6379"]
     healthcheck: {test: ["CMD", "valkey-cli", "ping"], interval: 3s, timeout: 3s, retries: 30}
 
-  memcached:
+  # memcached has no namespaces and a flush empties the whole server, so each
+  # framework gets its OWN instance (lab-env.* maps them): four suites running at
+  # once would otherwise wipe each other's keys. 24109 is CI's shared one, used
+  # when lab-env.* is sourced without a framework.
+  memcached: &memcached
     <<: *common
     image: memcached:1.6
     container_name: tina4-lab-memcached
@@ -175,6 +179,26 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+
+  memcached-py:
+    <<: *memcached
+    container_name: tina4-lab-memcached-py
+    ports: ["127.0.0.1:24127:11211"]
+
+  memcached-php:
+    <<: *memcached
+    container_name: tina4-lab-memcached-php
+    ports: ["127.0.0.1:24128:11211"]
+
+  memcached-rb:
+    <<: *memcached
+    container_name: tina4-lab-memcached-rb
+    ports: ["127.0.0.1:24129:11211"]
+
+  memcached-node:
+    <<: *memcached
+    container_name: tina4-lab-memcached-node
+    ports: ["127.0.0.1:24130:11211"]
 
   # ------------------------------------------------------------ documents
   mongo:
