@@ -516,6 +516,17 @@
       "cases": [
         "first_time_session_cookie_is_emitted_and_a_replay_resumes_it"
       ]
+    },
+    {
+      "id": "mongo-store-checks-replies-and-needs-the-driver-for-credentials",
+      "adr": "ADR-0118",
+      "rule": "The built-in Mongo session clients check ok in every reply and fail loudly on any other value, naming the command and the server's errmsg; on the request path that failure follows a-backend-failure-is-loud-then-degrades. When credentials are set, the store uses the official driver (pymongo / mongo gem / mongodb npm / ext-mongodb + mongodb/mongodb), and its absence is an error naming the package. Tina4 implements no SCRAM. Without credentials the zero-dependency client keeps working. OWED: proposed cases; no named suite yet.",
+      "proposed_cases": [
+        {"name": "a refused command fails loudly in the built in client", "given": "the built-in Mongo client against a real MongoDB that answers a write with ok 0 (for example a write to a collection the user may not write)", "when": "a session is saved through the real request path", "then": "the real log names the command and the server's errmsg, save() reports failure, the request is still served; with TINA4_SESSION_STRICT the error is raised"},
+        {"name": "credentials without the official driver are a clear error", "given": "TINA4_SESSION_BACKEND=mongodb with a user name and password set, and the official driver not installed (a real interpreter or runtime without it)", "when": "the store is first used", "then": "an error naming the package to install (pymongo, the mongo gem, the mongodb npm package, or ext-mongodb with mongodb/mongodb); no unauthenticated connection is attempted"},
+        {"name": "credentials with the official driver authenticate", "given": "a real MongoDB with access control enabled, credentials set and the official driver installed", "when": "a session is written and read back", "then": "the round trip succeeds through the driver"},
+        {"name": "no credentials keeps the zero dependency client", "given": "a real MongoDB without access control and no driver installed", "when": "a session is written and read back", "then": "the round trip succeeds through the built-in client"}
+      ]
     }
   ]
 }

@@ -7,11 +7,12 @@
     "Token 'key' names a key in 'keys' to sign with. 'hmac_secret_from' signs HS256 with that key's public SPKI PEM as the HMAC secret (the algorithm-confusion attack). alg 'none' carries an empty signature. 'kid' null means the header has no kid. 'tamper': 'payload' re-encodes the payload with sub changed after signing.",
     "'error' is a substring every framework's SsoError message must contain, so failures read the same in all four.",
     "2026-12-04 (owner, ADR-0114 amendment): iat is required in both modes and may lie no more than the clock skew in the future; introspection mode checks the ID token's iss, aud/azp, exp, iat, sub and nonce and leaves the signature to TLS (OpenID Connect Core 3.1.3.7); an introspection answer without sub takes the ID token's sub, and UserInfo must match it; JWKS signature verification stays the TINA4_SSO_VERIFY=jwks choice. The invariant id-token-iat-and-introspection-claims is OWED: its cases are proposed_cases until the four suites name them.",
+    "2026-12-05 (maintainer, main session; owner may override; ADR-0114 addendum): TINA4_SSO_CLOCK_SKEW is at most 300 and TINA4_SSO_JWKS_MAX_AGE at most 86400, ASCII digits only; anything else fails configuration naming the variable. The invariant sso-settings-have-ceilings is OWED.",
     "A case or step may carry 'publish' (the key names the JWKS holds before it runs), 'options' (extra Sso options, e.g. jwks_max_age) and 'sleep_seconds' (real wall-clock wait, for the cache max age). 'verify': 'introspection' cases use the provider's introspection endpoint, client_secret 'tina4-secret', and 'introspection_response' (minus any 'remove_introspection' claims)."
   ],
   "version": 1,
   "decided": "2026-12-02",
-  "amended": "2026-12-04",
+  "amended": "2026-12-05",
   "adr": "ADR-0114",
   "configuration": {
     "verify": "jwks",
@@ -193,6 +194,21 @@
         {"name": "introspection token for another subject is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"sub": "someone-else"}}, "expect": "reject"},
         {"name": "introspection without a subject rejects userinfo for another subject", "verify": "introspection", "remove_introspection": ["sub"], "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "userinfo": {"sub": "someone-else"}, "expect": "reject", "error": "UserInfo subject", "mutation_witness": "take the UserInfo subject when introspection has none"},
         {"name": "introspection mode does not fetch the jwks", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept", "jwks_fetches": 0, "note": "the signature is left to TLS in this mode"}
+      ]
+    },
+    {
+      "id": "sso-settings-have-ceilings",
+      "adr": "ADR-0114 (addendum 2026-12-05)",
+      "rule": "TINA4_SSO_CLOCK_SKEW is a whole number of seconds from 0 to 300 and TINA4_SSO_JWKS_MAX_AGE one from 0 to 86400, written in ASCII digits only. A value above the ceiling or not written in ASCII digits fails configuration with an error naming the variable. The matching Sso options have the same bounds. The defaults stay 60 and 3600. OWED: proposed cases; no named suite yet.",
+      "proposed_cases": [
+        {"name": "clock skew above 300 fails configuration", "given": "TINA4_SSO_CLOCK_SKEW=301", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_CLOCK_SKEW", "error": "TINA4_SSO_CLOCK_SKEW"},
+        {"name": "clock skew of 300 is accepted", "given": "TINA4_SSO_CLOCK_SKEW=300", "when": "SSO is constructed", "then": "configuration succeeds with a 300 second skew"},
+        {"name": "jwks max age above 86400 fails configuration", "given": "TINA4_SSO_JWKS_MAX_AGE=86401", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_JWKS_MAX_AGE", "error": "TINA4_SSO_JWKS_MAX_AGE"},
+        {"name": "jwks max age of 86400 is accepted", "given": "TINA4_SSO_JWKS_MAX_AGE=86400", "when": "SSO is constructed", "then": "configuration succeeds with a 86400 second max age"},
+        {"name": "a twenty digit clock skew fails configuration", "given": "TINA4_SSO_CLOCK_SKEW=99999999999999999999", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_CLOCK_SKEW, never a saturated or big-integer skew", "error": "TINA4_SSO_CLOCK_SKEW"},
+        {"name": "clock skew not written in ascii digits fails configuration", "given": "TINA4_SSO_CLOCK_SKEW set in turn to '+60', ' 60', '6_0', '6e1', '60.0' and the Arabic-Indic digits for 60", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_CLOCK_SKEW for every value", "error": "TINA4_SSO_CLOCK_SKEW"},
+        {"name": "jwks max age not written in ascii digits fails configuration", "given": "TINA4_SSO_JWKS_MAX_AGE set in turn to '+3600', '1e3' and the fullwidth digits for 3600", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_JWKS_MAX_AGE for every value", "error": "TINA4_SSO_JWKS_MAX_AGE"},
+        {"name": "an option above the ceiling fails configuration", "given": "the clock_skew option 301 (and, separately, the jwks_max_age option 86401) with the environment unset", "when": "SSO is constructed", "then": "SsoError naming the matching variable", "error": "TINA4_SSO_"}
       ]
     },
     {

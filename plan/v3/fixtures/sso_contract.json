@@ -7,16 +7,17 @@
   ],
   "version": 1,
   "decided": "2026-08-17",
+  "amended": "2026-12-05",
   "adr": "ADR-0056",
   "invariants": [
     {
       "id": "configuration-and-discovery-are-issuer-driven",
       "adr": "ADR-0056",
-      "rule": "Issuer configuration and discovery metadata drive the runtime; exact issuer and required endpoints fail closed.",
+      "rule": "Issuer configuration and discovery metadata drive the runtime; exact issuer and required endpoints fail closed. A reachable provider whose discovery document is wrong (an issuer that does not match exactly, a required endpoint missing) fails initialisation; an unreachable provider does not (provider-outage-does-not-stop-the-app, ADR-0114 addendum 2026-12-05).",
       "suites": {"python": "tests/test_sso_contract.py", "php": "tests/SsoContractTest.php", "ruby": "spec/sso_contract_spec.rb", "nodejs": "test/ssoContract.test.ts"},
       "proposed_cases": [
         {"name": "real provider issuer discovers every required endpoint", "given": "a configured disposable provider realm", "when": "SSO initializes", "then": "metadata supplies the flow without a provider adapter", "guards_against": "hard-coded provider endpoint construction"},
-        {"name": "mismatched discovery issuer fails before login", "given": "metadata with a different issuer", "when": "SSO initializes", "then": "configuration fails", "guards_against": "mix-up and prefix matching"}
+        {"name": "mismatched discovery issuer fails before login", "given": "metadata with a different issuer", "when": "SSO initializes", "then": "configuration fails", "guards_against": "mix-up and prefix matching", "note": "The provider is reachable and serves this document; the case stays true under the ADR-0114 addendum of 2026-12-05."}
       ]
     },
     {
@@ -107,6 +108,22 @@
       "proposed_cases": [
         {"name": "swagger openidconnect scheme uses configured issuer discovery", "given": "configured SSO", "when": "OpenAPI is generated", "then": "scheme and secured routes match runtime configuration", "guards_against": "documentation/runtime drift"},
         {"name": "sso failures redact every credential marker", "given": "unique secret code verifier and token markers", "when": "callback refresh logout fail and output is inspected", "then": "no marker appears", "guards_against": "credential leakage", "mutation_witness": "log one raw provider response"}
+      ]
+    },
+    {
+      "id": "provider-outage-does-not-stop-the-app",
+      "adr": "ADR-0114 (addendum 2026-12-05)",
+      "rule": "Boot fails only on local misconfiguration or a wrong discovery document. An unreachable provider gets one warning and the application serves. The SSO routes fetch discovery when they need it; while the provider is unreachable, login and callback answer 503 SSO_PROVIDER_UNAVAILABLE, and the provider is retried at most once per 60 seconds. Ordinary routes never contact the provider. PHP under a web server keeps the discovery document in a file cache with a time limit and serves it stale when a refetch fails. Logout stays local-first.",
+      "suites": {"python": "tests/test_sso_contract.py", "php": "tests/SsoContractTest.php", "ruby": "spec/sso_contract_spec.rb", "nodejs": "test/ssoContract.test.ts"},
+      "proposed_cases": [
+        {"name": "an unreachable provider at boot warns once and the app serves", "given": "SSO configured and the issuer refusing connections", "when": "the application boots and serves a plain route and /health", "then": "startup succeeds, exactly one warning names the issuer, both routes answer 200", "guards_against": "an identity provider outage stopping the whole application"},
+        {"name": "login while the provider is unreachable answers 503", "given": "the issuer unreachable since boot", "when": "GET the SSO login route", "then": "503 with the error code SSO_PROVIDER_UNAVAILABLE and no redirect", "guards_against": "a 500 or a hanging sign-in page"},
+        {"name": "the provider is retried at most once per 60 seconds", "given": "the issuer unreachable and a connection counter on its port", "when": "several login requests arrive within 60 seconds", "then": "at most one connection attempt reaches the issuer in that window; every request gets the 503", "mutation_witness": "retry discovery on every SSO request"},
+        {"name": "sign in works once the provider is back", "given": "the issuer unreachable at boot, then reachable", "when": "a login request arrives after the 60 second window", "then": "discovery is fetched once and the login redirects to the provider"},
+        {"name": "ordinary routes never contact the provider", "given": "SSO configured, before and after a successful discovery, with a connection counter on the issuer", "when": "plain routes and /health are requested repeatedly", "then": "the issuer sees no connection from those requests", "mutation_witness": "fetch discovery in the request bootstrap"},
+        {"name": "local misconfiguration still fails boot", "given": "SSO enabled with no client id (and, separately, TINA4_SSO_CLOCK_SKEW=301)", "when": "the application boots", "then": "startup fails with an error naming the setting"},
+        {"name": "a discovery document without a required endpoint fails boot", "given": "a reachable provider whose discovery document omits the token endpoint", "when": "the application boots", "then": "startup fails naming the missing endpoint"},
+        {"name": "php under a web server serves a stale discovery document when the refetch fails", "given": "PHP under a web server with a cached discovery document past its time limit and the issuer now unreachable", "when": "GET the SSO login route", "then": "the login uses the cached document and the failed refetch is logged; within the time limit no request fetches discovery", "applies_to": ["php"]}
       ]
     }
   ]
