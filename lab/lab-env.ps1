@@ -67,7 +67,10 @@ $vars = [ordered]@{
     TINA4_TEST_MSSQL_USERNAME     = 'sa'
     TINA4_TEST_MSSQL_PASSWORD     = 'TinaSQL123!Secure'
     TINA4_TEST_MSSQL_DB           = $sqlDb
-    TINA4_TEST_MSSQL_URL          = "mssql://sa:$mssqlPw@127.0.0.1:24104/$sqlDb"
+    # ?trustServerCertificate=true: LAB-ONLY explicit opt-in (ADR-0113 connection option).
+    # mssql:2022's certificate is self-signed and ext-sqlsrv + ODBC Driver 18 verifies by
+    # default. Never import a CA into the machine's certificate stores instead.
+    TINA4_TEST_MSSQL_URL          = "mssql://sa:$mssqlPw@127.0.0.1:24104/${sqlDb}?trustServerCertificate=true"
 
     TINA4_TEST_FIREBIRD_HOST      = '127.0.0.1'
     TINA4_TEST_FIREBIRD_PORT      = '24105'

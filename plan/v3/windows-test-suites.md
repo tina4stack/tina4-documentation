@@ -79,6 +79,10 @@ language-specific work is planned in each repo's `plan/windows-test-suite.md`.
       directory"). Fixed: mount the certs directory, copy the pair in at start.
 - [ ] PowerShell 5.1 refuses the unsigned `lab-env.ps1` under this box's
       execution policy; documented (`-ExecutionPolicy Bypass` for the process).
+- [x] Windows ext-sqlsrv + ODBC Driver 18 verifies the server certificate by
+      default and mssql:2022's is self-signed: `TINA4_TEST_MSSQL_URL` carries
+      `?trustServerCertificate=true`, a lab-only explicit opt-in (ADR-0113 connection
+      option). No CA goes into the machine's certificate stores.
 - [ ] The ODBC cases need the psqlODBC client driver ("PostgreSQL Unicode(x64)")
       on the Windows host; not installed on this box. A host install, not a lab service.
 

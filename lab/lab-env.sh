@@ -82,7 +82,10 @@ export TINA4_TEST_MSSQL_USERNAME=sa TINA4_TEST_MSSQL_PASSWORD='TinaSQL123!Secure
 # The password's "!" is written as each repo's CI writes it: raw in python, ruby and
 # nodejs, percent-encoded (%21) in php. Both are valid URL userinfo.
 if [ "$_fw" = php ]; then _mssql_pw='TinaSQL123%21Secure'; else _mssql_pw='TinaSQL123!Secure'; fi
-export TINA4_TEST_MSSQL_URL="mssql://sa:$_mssql_pw@127.0.0.1:24104/$_sql_db"
+# ?trustServerCertificate=true is a LAB-ONLY, explicit opt-in (ADR-0113 connection
+# option): mssql:2022 presents a self-signed certificate, and ext-sqlsrv with ODBC
+# Driver 18 on Windows verifies by default. Never trust a CA machine-wide instead.
+export TINA4_TEST_MSSQL_URL="mssql://sa:$_mssql_pw@127.0.0.1:24104/$_sql_db?trustServerCertificate=true"
 
 # ---- Firebird 5.0.2 (24105) ---------------------------------------------------
 export TINA4_TEST_FIREBIRD_HOST=127.0.0.1 TINA4_TEST_FIREBIRD_PORT=24105
