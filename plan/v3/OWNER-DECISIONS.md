@@ -260,3 +260,21 @@ Standing rule: when the frameworks differ and no ADR or owner decision settles i
 - Route limiter and the auth gate (35) - DECIDED: align to Python and the `dispatch_contract.json`
   middleware-order fixture. Failed sign-ins are counted by the global limiter, which runs before routing in
   all four; the docs point to the global limiter for slowing down repeated sign-in attempts.
+
+## Batch 7 - 2026-12-05 (3.13.170, decided by maintainer (main session) under the owner's "get it all done"; owner may override)
+
+- SSO setting ceilings (136) - `TINA4_SSO_CLOCK_SKEW` at most 300 and `TINA4_SSO_JWKS_MAX_AGE` at most 86400,
+  ASCII digits only; anything else fails configuration naming the variable. ADR-0114 addendum (2026-12-05);
+  `sso_jwks_contract.json` `sso-settings-have-ceilings` (owed).
+- SSO with the provider down (136) - boot fails only on local misconfiguration or a wrong discovery document;
+  an unreachable provider gets one warning and the app serves; the SSO routes fetch discovery lazily and answer
+  503 `SSO_PROVIDER_UNAVAILABLE`, retrying at most once per 60 s; ordinary routes never contact the provider;
+  PHP under a web server keeps a file cache with a time limit, served stale on error. ADR-0114 addendum
+  (2026-12-05); `sso_contract.json` `provider-outage-does-not-stop-the-app` (owed).
+- Mongo session store (65) - the built-in clients check `ok` and fail loudly; with credentials the official
+  driver is required and its absence is an error naming the package; no hand-rolled SCRAM. ADR-0118.
+- Anonymous form pages (37, 65) - for 3.13.170 they keep storing a session, documented; the signed-CSRF-cookie
+  design (Django model) is ADR-0119, Proposed.
+- Passwords, JSON bodies, time claims (64) - the stored iteration count is ASCII digits, 1 to 5,000,000,
+  enforced in hash and check; a JSON body holding a lone surrogate is malformed; token time claims compare as
+  numbers with no integer wrap, and a non-finite value is a 401. ADR-0079 note (2026-12-05).
