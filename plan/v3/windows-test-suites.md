@@ -83,6 +83,6 @@ language-specific work is planned in each repo's `plan/windows-test-suite.md`.
       on the Windows host; not installed on this box. A host install, not a lab service.
 
 ## Commits
-- (filled in as they land)
+- 79fa136  Add the tina4-lab: one compose file for every test service (lab/, ADR-0038 S3 amendment, this plan)
 
 ## Status: In Progress
