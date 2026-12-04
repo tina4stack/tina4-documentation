@@ -24,7 +24,8 @@ language-specific work is planned in each repo's `plan/windows-test-suite.md`.
       databases (MSSQL, Firebird), wait for the init-script databases (PG, MySQL)
       and initiate the Mongo 8 replica set before they pass
 - [x] `lab/up` (start + wait until every service is healthy, MinIO probed from
-      the host) and `lab/down` (`--volumes` to wipe)
+      the host, then `lab/check`), `lab/check` (runtime checks: memcached clock
+      skew) and `lab/down` (`--volumes` to wipe)
 - [x] `lab/lab-env.sh` + `lab/lab-env.ps1`: the canonical set only, plus
       `TINA4_REQUIRE_SERVICES=1`; optional per-framework database names so four
       suites can run at once; HOME/USERPROFILE isolation
@@ -83,6 +84,16 @@ language-specific work is planned in each repo's `plan/windows-test-suite.md`.
       default and mssql:2022's is self-signed: `TINA4_TEST_MSSQL_URL` carries
       `?trustServerCertificate=true`, a lab-only explicit opt-in (ADR-0113 connection
       option). No CA goes into the machine's certificate stores.
+- [x] memcached's clock ran 219s behind the host (reported by the coordinator),
+      which broke the >30-day absolute-TTL tests. `lab/check` (run by `lab/up`)
+      compares `stats` time with the host and restarts memcached past 2s, logging
+      to `.state/check.log`. Verified: it found -3s, restarted, and re-measured 0s.
+- [ ] ROOT CAUSE of the memcached skew is not fixed: the Docker Desktop WSL2 VM
+      (kernel 6.6.87.2, clocksource `tsc`) runs its MONOTONIC clock about 5% slow
+      while its wall clock is corrected; measured -3s to -9s over 134s. So a restart
+      holds for only about 40-60s. Fix: the VM clock source (e.g.
+      `clocksource=hyperv_clocksource_tsc_page`), which is a system change and restarts
+      every container on the box. That decision is the maintainer's.
 - [ ] The ODBC cases need the psqlODBC client driver ("PostgreSQL Unicode(x64)")
       on the Windows host; not installed on this box. A host install, not a lab service.
 

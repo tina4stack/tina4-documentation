@@ -9,7 +9,8 @@
 #
 # Healthy means ready for the suites: the healthchecks in compose.yaml create the
 # per-framework databases and initiate the Mongo replica set before they pass.
-# MinIO's image has no shell, so its health is probed from here.
+# MinIO's image has no shell, so its health is probed from here. Then lab/check
+# runs the runtime checks (memcached clock skew) and repairs what it can.
 #
 # Works from Git Bash on Windows, and from bash on Linux and macOS.
 # Exit status is non-zero, naming the service, if anything is not healthy.
@@ -44,6 +45,11 @@ if [ $# -eq 0 ] || printf '%s\n' "$@" | grep -qx minio; then
   echo
   [ "$ok" = 1 ] || { echo "!! minio never became healthy" >&2; compose logs --tail 40 minio >&2; exit 1; }
 fi
+
+# Runtime checks that a healthcheck cannot see (memcached's clock vs the host's:
+# see lab/check). A repair is logged; a check that still fails fails `up`.
+echo
+bash "$LAB/check" || { echo "!! lab/check failed (log: $TINA4_LAB_STATE/check.log)" >&2; exit 1; }
 
 echo
 compose ps --format 'table {{.Name}}\t{{.Status}}\t{{.Ports}}'
