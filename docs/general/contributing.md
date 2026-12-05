@@ -28,6 +28,8 @@ When you open a pull request, the checks will run your change through the full t
 - **An ADR for a contract change.** If your change alters something developers can see - a response shape, an error message, a status code, an environment variable - it needs a decision record in `plan/v3/decisions/`, or it must cite the one that governs it.
 - **Green checks.** The required checks can't be skipped, not even by the maintainer.
 
+Run the full suite yourself before you open the pull request. [Working on Tina4 on Windows](developing-on-windows.md) shows how to start the test lab that every suite talks to, and how to run the suites natively or in WSL.
+
 ## Licensing your contribution
 
 - **Current releases** are published under the licence in each repository's `LICENSE` file.

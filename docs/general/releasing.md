@@ -102,7 +102,7 @@ so re-sign it in the same change or the Windows install fails its own check.
 
 ## The gates
 
-Every pull request runs these, and they run locally too.
+Every pull request runs these, and they run locally too. To re-run a framework's full suite at the release commit on a Windows machine, see [Working on Tina4 on Windows](developing-on-windows.md).
 
 - **Doc truth** - every `tina4` command and `TINA4_*` env var the docs name exists in code, and every user-facing env var in code is documented (`scripts/audit-truth.py`, `scripts/audit-env-coverage.py`).
 - **Version consistency** - the per-repo guard above.

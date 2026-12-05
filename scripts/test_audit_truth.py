@@ -154,6 +154,7 @@ def test_real_env_vars_uses_stable_ripgrep_flags(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(at, "WORKSPACE_ROOT", tmp_path)
     monkeypatch.setattr(at, "FRAMEWORK_SOURCES", {"test": ("framework",)})
+    monkeypatch.setattr(at, "LAB_DIR", tmp_path / "no-lab")
     monkeypatch.setattr(
         at.shutil,
         "which",
@@ -326,3 +327,23 @@ def test_real_repo_has_no_cli_drift():
         pytest.skip("../tina4 source repo not present")
     drift, lines = at.check_cli()
     assert drift == 0, "real docs have CLI drift:\n" + "\n".join(lines)
+
+
+def test_real_env_vars_counts_the_lab_scripts(tmp_path, monkeypatch):
+    """A name only the lab scripts set (lab/lab-env.sh) is real, not drift."""
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / "lab-env.sh").write_text(
+        'export TINA4_LAB_MONGO_RS=1 TINA4_TEST_HOME="$PWD/.tmp-home"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(at, "WORKSPACE_ROOT", tmp_path)
+    monkeypatch.setattr(at, "FRAMEWORK_SOURCES", {})
+    monkeypatch.setattr(at, "LAB_DIR", lab)
+
+    found, notes = at.real_env_vars()
+    assert notes == []
+    assert found == {"TINA4_LAB_MONGO_RS", "TINA4_TEST_HOME"}
+
+    monkeypatch.setattr(at, "LAB_DIR", tmp_path / "no-lab")
+    assert at.real_env_vars() == (set(), [])

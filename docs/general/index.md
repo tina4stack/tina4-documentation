@@ -93,6 +93,14 @@ See [Chapter 4: Environment Variables](https://github.com/tina4stack/tina4-docum
 
 ***
 
+## Working on Tina4 itself
+
+* [Contributing](contributing.md): what a pull request must carry
+* [Releasing Tina4](releasing.md): from the version bump to the tag
+* [Working on Tina4 on Windows](developing-on-windows.md): the test lab, native and WSL suite runs, and the Windows gotchas
+
+***
+
 ## 📕 Download the book
 
 [**Understanding Tina4** (PDF)](/pdfs/Understanding-Tina4.pdf): full reference, printable, with clickable table of contents and PDF outline. Regenerated with every release.
