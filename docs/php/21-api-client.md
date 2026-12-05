@@ -161,7 +161,7 @@ echo count($result['body']);   // 5
 
 ## 7. Custom Headers
 
-Use `addCustomHeaders()` to set headers that apply to all subsequent requests from this client instance.
+Use `addHeaders()` to set headers that apply to all subsequent requests from this client instance.
 
 ```php
 <?php
@@ -169,7 +169,7 @@ use Tina4\Api;
 
 $api = new Api('https://api.stripe.com/v1');
 
-$api->addCustomHeaders([
+$api->addHeaders([
     'Authorization' => 'Bearer sk_test_YOUR_STRIPE_KEY_HERE',
     'Stripe-Version' => '2023-10-16',
     'Idempotency-Key' => bin2hex(random_bytes(16))
@@ -228,7 +228,7 @@ $accessToken = $tokenResult['body']['access_token'];
 
 // Step 2: Use the token for API calls
 $api = new Api('https://api.example.com');
-$api->addCustomHeaders([
+$api->addHeaders([
     'Authorization' => "Bearer {$accessToken}",
     'Accept'        => 'application/json'
 ]);

@@ -422,7 +422,7 @@ log_request = lambda do |request, response, next_handler|
   result
 end
 
-Tina4::Router.get("/api/data", middleware: "log_request") do |request, response|
+Tina4::Router.get("/api/data", middleware: [log_request]) do |request, response|
   response.json({ data: [1, 2, 3] })
 end
 ```
@@ -444,7 +444,7 @@ require_api_key = lambda do |request, response, next_handler|
   next_handler.call(request, response)
 end
 
-Tina4::Router.get("/api/secret", middleware: "require_api_key") do |request, response|
+Tina4::Router.get("/api/secret", middleware: [require_api_key]) do |request, response|
   response.json({ secret: "The answer is 42" })
 end
 ```
@@ -472,13 +472,13 @@ curl http://localhost:7147/api/secret -H "X-API-Key: my-secret-key"
 Apply middleware to every route inside a group:
 
 ```ruby
-Tina4::Router.group("/api/admin", middleware: "require_auth") do
+Tina4::Router.group("/api/admin", middleware: [require_api_key]) do
 
-  Tina4::Router.get("/dashboard") do |request, response|
+  get("/dashboard") do |request, response|
     response.json({ page: "admin dashboard" })
   end
 
-  Tina4::Router.get("/users") do |request, response|
+  get("/users") do |request, response|
     response.json({ page: "user management" })
   end
 
@@ -492,12 +492,12 @@ Every route in the group now demands the `Authorization` header. No per-route re
 Chain them with an array:
 
 ```ruby
-Tina4::Router.get("/api/important", middleware: ["log_request", "require_api_key", "require_auth"]) do |request, response|
+Tina4::Router.get("/api/important", middleware: [log_request, require_api_key]) do |request, response|
   response.json({ data: "important stuff" })
 end
 ```
 
-Middleware runs in order: `log_request` first, then `require_api_key`, then `require_auth`, then the route handler. If any middleware skips `next_handler`, the chain stops there.
+Middleware runs in order: `log_request` first, then `require_api_key`, then the route handler. If any middleware skips `next_handler`, the chain stops there.
 
 ---
 
@@ -669,8 +669,8 @@ DELETE   /products/{id}                -                   secured
 GET      /api/v1/users                 -                   public
 GET      /api/v1/users/{id:int}        -                   public
 POST     /api/v1/users                 -                   secured
-GET      /api/admin/dashboard          require_auth        public
-GET      /api/admin/users              require_auth        public
+GET      /api/admin/dashboard          require_api_key     public
+GET      /api/admin/users              require_api_key     public
 GET      /api/public/info              -                   @noauth
 GET      /api/profile                  -                   @secured
 GET      /search                       -                   public

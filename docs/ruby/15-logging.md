@@ -129,10 +129,10 @@ end
 
 ## 8. Request Logging Middleware
 
-Add the `RequestLogger` middleware to log every inbound request automatically.
+Add `Tina4::RequestLoggerMiddleware` to a route to log each request it serves.
 
 ```ruby
-Tina4::Router.get("/api/users", middleware: ["RequestLogger"]) do |request, response|
+Tina4::Router.get("/api/users", middleware: [Tina4::RequestLoggerMiddleware]) do |request, response|
   response.json({ users: [] })
 end
 ```

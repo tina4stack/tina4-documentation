@@ -329,7 +329,7 @@ end
 ### Applying Middleware to Routes
 
 ```ruby
-Tina4::Router.get("/api/profile", middleware: "auth_middleware") do |request, response|
+Tina4::Router.get("/api/profile", middleware: [method(:auth_middleware)]) do |request, response|
   response.json({
     user_id: request.user["user_id"],
     email: request.user["email"],
@@ -364,13 +364,13 @@ curl http://localhost:7147/api/profile \
 ### Applying Middleware to a Group
 
 ```ruby
-Tina4::Router.group("/api/admin", middleware: "auth_middleware") do
+Tina4::Router.group("/api/admin", middleware: [method(:auth_middleware)]) do
 
-  Tina4::Router.get("/stats") do |request, response|
+  get("/stats") do |request, response|
     response.json({ active_users: 42 })
   end
 
-  Tina4::Router.get("/logs") do |request, response|
+  get("/logs") do |request, response|
     response.json({ logs: [] })
   end
 
@@ -755,7 +755,7 @@ Tina4::Router.post("/api/login") do |request, response|
 end
 
 # Get current user profile
-Tina4::Router.get("/api/profile", middleware: "auth_middleware") do |request, response|
+Tina4::Router.get("/api/profile", middleware: [method(:auth_middleware)]) do |request, response|
   db = Tina4.database
 
   user = db.fetch_one(
@@ -771,7 +771,7 @@ Tina4::Router.get("/api/profile", middleware: "auth_middleware") do |request, re
 end
 
 # Update profile
-Tina4::Router.put("/api/profile", middleware: "auth_middleware") do |request, response|
+Tina4::Router.put("/api/profile", middleware: [method(:auth_middleware)]) do |request, response|
   db = Tina4.database
   body = request.body
   user_id = request.user["user_id"]
@@ -802,7 +802,7 @@ Tina4::Router.put("/api/profile", middleware: "auth_middleware") do |request, re
 end
 
 # Change password
-Tina4::Router.put("/api/profile/password", middleware: "auth_middleware") do |request, response|
+Tina4::Router.put("/api/profile/password", middleware: [method(:auth_middleware)]) do |request, response|
   db = Tina4.database
   body = request.body
   user_id = request.user["user_id"]

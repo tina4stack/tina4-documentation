@@ -54,7 +54,7 @@ This chapter lists every variable the Ruby framework reads, grouped by subsystem
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_SECRET` | `tina4-default-secret` | JWT signing secret. Must be long, random, and unique per environment. **Never commit.** |
+| `TINA4_SECRET` | _(empty)_ | JWT signing secret, at least 32 bytes (`openssl rand -hex 32`). There is no built-in default: a blank or shorter secret is refused. Must be unique per environment. **Never commit.** |
 | `TINA4_TOKEN_EXPIRES_IN` | `60` | Default JWT lifetime in minutes, for every token helper and Frond form tokens. Wins over `TINA4_TOKEN_LIMIT` when both are set. A value that isn't a positive whole number gives 60 with one warning. |
 | `TINA4_TOKEN_LIMIT` | `60` | Older name for the default lifetime in minutes, read when `TINA4_TOKEN_EXPIRES_IN` is unset. Same rules. |
 | `TINA4_JWT_ALGORITHM` | `HS256` | JWT signing algorithm. |
