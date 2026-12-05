@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Code Infinity
+# SPDX-License-Identifier: MPL-2.0
+#
+# Runtime checks on a lab that is already up. Safe to run at any time, including
+# while suites are running; `lab/up` runs it after every start.
+#
+#   bash lab/check
+#
+# MEMCACHED CLOCK. memcached does not read the wall clock per request: it takes
+# "now" as its start time plus a monotonic clock. When the Docker Desktop VM's
+# clock is stepped after memcached started (host sleep/resume, a time sync), the
+# two disagree, and every absolute expiry (an exptime over 30 days is a Unix
+# timestamp) is judged against the wrong "now". Measured 2026-12-04: 219s behind
+# the host, and the >30-day TTL tests failed. A restart re-anchors it (1s after).
+# So: compare `stats` time with the host clock and, past the tolerance, restart
+# memcached, log it, and re-measure. A restart empties the cache, which is why it
+# only happens past the tolerance and is always logged.
+#
+# Env: TINA4_LAB_MEMCACHED_MAX_SKEW (seconds, default 2). Log: $TINA4_LAB_STATE/check.log
+# Exit status is non-zero if a check still fails after its repair.
+set -uo pipefail
+
+LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE="${TINA4_LAB_STATE:-$LAB/.state}"
+mkdir -p "$STATE"
+LOG="$STATE/check.log"
+MAX_SKEW="${TINA4_LAB_MEMCACHED_MAX_SKEW:-2}"
+MC_PORT=24109
+MC_CONTAINER=tina4-lab-memcached
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -a "$LOG"; }
+
+# memcached's idea of now minus the host's, in seconds. The host clock is read
+# twice, around the request, and the midpoint is used, so the round trip itself
+# cannot pass for skew.
+memcached_skew() {
+  local before after mc line
+  exec 3<>"/dev/tcp/127.0.0.1/$MC_PORT" || return 1
+  before=$(date +%s)
+  printf 'stats\r\nquit\r\n' >&3
+  mc=""
+  while IFS= read -r -t 5 line <&3; do
+    line="${line%$'\r'}"
+    case "$line" in
+      "STAT time "*) mc="${line#STAT time }" ;;
+      END) break ;;
+    esac
+  done
+  after=$(date +%s)
+  exec 3>&- 3<&-
+  [ -n "$mc" ] || return 1
+  echo $(( mc - (before + after) / 2 ))
+}
+
+abs() { local v="$1"; echo "${v#-}"; }
+
+check_memcached_clock() {
+  local skew
+  if [ "$(docker inspect -f '{{.State.Running}}' "$MC_CONTAINER" 2>/dev/null)" != true ]; then
+    echo "--  memcached clock: $MC_CONTAINER is not running, nothing to compare"
+    return 0
+  fi
+  if ! skew=$(memcached_skew); then
+    log "memcached: FAIL - no 'STAT time' from 127.0.0.1:$MC_PORT (is the lab up?)"
+    return 1
+  fi
+  if [ "$(abs "$skew")" -le "$MAX_SKEW" ]; then
+    echo "OK  memcached clock: ${skew}s from the host (tolerance ${MAX_SKEW}s)"
+    return 0
+  fi
+  log "memcached: clock ${skew}s from the host (tolerance ${MAX_SKEW}s) - restarting $MC_CONTAINER (its cache is emptied)"
+  docker restart "$MC_CONTAINER" >/dev/null || { log "memcached: FAIL - docker restart $MC_CONTAINER failed"; return 1; }
+  local _
+  for _ in $(seq 1 30); do
+    [ "$(docker inspect -f '{{.State.Health.Status}}' "$MC_CONTAINER" 2>/dev/null)" = healthy ] && break
+    sleep 1
+  done
+  if skew=$(memcached_skew) && [ "$(abs "$skew")" -le "$MAX_SKEW" ]; then
+    log "memcached: restarted, clock now ${skew}s from the host"
+    return 0
+  fi
+  log "memcached: FAIL - still ${skew:-unknown}s from the host after a restart"
+  return 1
+}
+
+rc=0
+check_memcached_clock || rc=1
+exit $rc
