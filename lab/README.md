@@ -73,7 +73,9 @@ What it does:
 - **Installs and runs as CI does:**
   - `uv sync --extra test --extra neo4j --extra arango` + `pytest tests/` (the graph
     drivers because the lab runs the graph engines);
-  - `composer install` + `phpunit`;
+  - ext-interbase built from FirebirdSQL/php-firebird as CI builds it, but user-level
+    (`~/tina4-test/php-ext`, loaded through `PHP_INI_SCAN_DIR`), then
+    `composer install` + `phpunit`;
   - `bundle install` (`BUNDLE_WITH=databases:mysql:odbc:firebird`) + `rspec`;
   - `npm ci` (+ `node-firebird --no-save`, as CI's Firebird job) + `npm test`. Extra
     args for nodejs are test files, each run with `npx tsx`.
@@ -87,7 +89,7 @@ Differences from CI, stated so a mismatch is not chased as a regression:
 - CI splits pytest into 4 groups and runs Firebird and the Mongo 8 replica set
   in separate jobs/steps; here it is one full run against Mongo 7.
 - Versions: PHP 8.4 here (CI's test job pins 8.2), Ruby 3.3.10 (CI runs 3.2 and 4.0),
-  Python 3.12 and Node 22 (both as CI).
+  Python from the repo's .python-version via uv and Node 22 (both as CI).
 
 ### One-time toolchain install (WSL Ubuntu 24.04, needs sudo, the owner runs it)
 
@@ -98,14 +100,18 @@ sudo apt-get install -y build-essential git curl \
   unixodbc unixodbc-dev odbc-postgresql libfbclient2 firebird-dev \
   librdkafka-dev default-libmysqlclient-dev freetds-dev libpq-dev
 
-# Python: the system 3.12 + uv (user-level, no sudo)
+# Python: uv (user-level, no sudo). uv follows the repo's .python-version (3.13 on
+# v3) and fetches that Python itself, as CI's `uv sync` does.
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # PHP 8.4 from ppa:ondrej/php, with CI's extension set. php8.4-sybase (pdo_dblib)
 # is required: CI disables sqlsrv on Linux, so the live MSSQL tests run on FreeTDS.
 sudo add-apt-repository -y ppa:ondrej/php
 sudo apt-get update
-sudo apt-get install -y php8.4-cli php8.4-pgsql php8.4-mysql php8.4-sybase   php8.4-sqlite3 php8.4-odbc php8.4-interbase php8.4-mbstring php8.4-curl   php8.4-xml php8.4-zip php8.4-imap php8.4-mongodb composer
+sudo apt-get install -y php8.4-cli php8.4-dev php8.4-pgsql php8.4-mysql php8.4-sybase   php8.4-sqlite3 php8.4-odbc php8.4-interbase php8.4-mbstring php8.4-curl   php8.4-xml php8.4-zip php8.4-imap php8.4-mongodb composer
+# php8.4-interbase ships only pdo_firebird. The native ext-interbase (ibase_*)
+# exists for no PHP 8 distro package; CI builds it from FirebirdSQL/php-firebird,
+# and lab/wsl-test does the same, user-level, which is why php8.4-dev (phpize) is here.
 # Ubuntu's composer package can pull in a newer PHP and repoint `php`; pin it:
 sudo update-alternatives --set php /usr/bin/php8.4
 php -v | head -1        # must say 8.4 (lab/wsl-test refuses otherwise)

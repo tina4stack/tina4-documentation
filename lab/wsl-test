@@ -83,6 +83,8 @@ case "$fw" in
     need_pkg unixodbc odbc-postgresql libfbclient2 ;;
   php)
     need_tool php; need_tool composer
+    # phpize/php-config: ext-interbase is built from source below, as CI does.
+    command -v "phpize${TINA4_WSL_PHP:-8.4}" >/dev/null 2>&1 || command -v phpize >/dev/null 2>&1       || missing_tools+=("phpize (sudo apt-get install -y php${TINA4_WSL_PHP:-8.4}-dev)")
     need_pkg unixodbc odbc-postgresql libfbclient2
     if command -v php >/dev/null 2>&1; then
       # The lab's PHP is 8.4 (ppa:ondrej/php). Installing Ubuntu's `composer`
@@ -209,12 +211,43 @@ run() { echo "\$ $*" | tee -a "$log"; "$@" 2>&1 | tee -a "$log"; return "${PIPES
 rc=0
 case "$fw" in
   python)
+    # No --python: uv follows the repo's .python-version (3.13 on v3), exactly as
+    # CI's `uv sync` does (CI's setup-python 3.12 only provides the bootstrap).
     # + the graph drivers: the lab provides Neo4j, Memgraph and ArangoDB (CI does not).
-    run uv sync --python 3.12 --extra test --extra neo4j --extra arango || die "uv sync failed (see $log)"
+    run uv sync --extra test --extra neo4j --extra arango || die "uv sync failed (see $log)"
     run uv pip install pytest-timeout firebird-driver || die "uv pip install failed (see $log)"
     run uv run --no-sync pytest tests/ --timeout=180 --timeout-method=signal -rfE "$@" || rc=$?
     summary="$(grep -E '^=+ .*(passed|failed|error|skipped|no tests ran).* in [0-9.]+s' "$log" | tail -1)" ;;
   php)
+    # ext-interbase (the native ibase_* Firebird adapter). No distro ships it for
+    # PHP 8, so CI builds it from the FirebirdSQL/php-firebird source in both its
+    # `test` and `firebird` jobs. Same here, but USER-LEVEL: built under
+    # ~/tina4-test/php-ext and loaded through PHP_INI_SCAN_DIR (the leading ":"
+    # keeps PHP's own scan dir), never `make install`-ed into the system. The
+    # build is reused until the PHP API version or the source commit changes;
+    # TINA4_WSL_REBUILD_INTERBASE=1 forces it.
+    if ! php -m | grep -qix interbase; then
+      phpize_bin="$(command -v "phpize${TINA4_WSL_PHP:-8.4}" || command -v phpize)"
+      php_config_bin="$(command -v "php-config${TINA4_WSL_PHP:-8.4}" || command -v php-config)"
+      api="$(php -r 'echo PHP_VERSION_ID;')"
+      ext_src="$ROOT/php-ext/php-firebird"
+      ext_so="$ROOT/php-ext/interbase-$api.so"
+      if [ ! -d "$ext_src/.git" ]; then
+        run git clone --quiet --depth 1 https://github.com/FirebirdSQL/php-firebird.git "$ext_src" || die "cannot clone php-firebird"
+      fi
+      if [ ! -s "$ext_so" ] || [ "${TINA4_WSL_REBUILD_INTERBASE:-}" = 1 ]; then
+        echo "== building ext-interbase from FirebirdSQL/php-firebird @ $(git -C "$ext_src" rev-parse --short HEAD) for PHP $api" | tee -a "$log"
+        ( cd "$ext_src" && git clean -ffdxq && "$phpize_bin" >/dev/null             && ./configure --quiet --with-php-config="$php_config_bin" --with-firebird >/dev/null             && make -s -j"$(nproc)" >/dev/null ) 2>&1 | tee -a "$log"
+        [ -s "$ext_src/modules/interbase.so" ] || die "ext-interbase build failed (see $log)"
+        cp "$ext_src/modules/interbase.so" "$ext_so"
+      fi
+      mkdir -p "$ROOT/php-ini"
+      printf 'extension=%s
+' "$ext_so" > "$ROOT/php-ini/99-tina4-interbase.ini"
+      export PHP_INI_SCAN_DIR=":$ROOT/php-ini"
+      php -m | grep -qix interbase || die "ext-interbase built but does not load (php -m)"
+      echo "== ext-interbase loaded from $ext_so" | tee -a "$log"
+    fi
     run composer install --prefer-dist --no-progress --no-interaction || die "composer install failed (see $log)"
     run vendor/bin/phpunit "$@" || rc=$?
     summary="$(grep -E '^(OK \(|OK, but|Tests: [0-9]+|FAILURES!|ERRORS!)' "$log" | tail -2 | paste -sd' ' -)" ;;
