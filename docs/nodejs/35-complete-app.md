@@ -71,7 +71,7 @@ Update `.env`:
 ```bash
 TINA4_DEBUG=true
 TINA4_SECRET=taskflow-dev-secret-change-in-production
-TINA4_TOKEN_LIMIT=86400
+TINA4_TOKEN_EXPIRES_IN=86400
 ```
 
 ### Create Migrations

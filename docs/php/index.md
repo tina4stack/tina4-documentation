@@ -117,7 +117,7 @@ Router::get("/", function ($request, $response) {
 
 ### Sessions <a href="#session-handling" id="session-handling"></a>
 
-Sessions start by default in the `Auth` constructor.
+Sessions start by default in the `Auth` constructor. When a user signs in, call `$request->session->regenerate()` before storing them, so the id the browser held before signing in doesn't open the signed-in session. `TINA4_SESSION_TTL=0` keeps a session until the browser closes.
 
 ### SCSS Stylesheets <a href="#scss-stylesheets" id="scss-stylesheets"></a>
 
@@ -201,7 +201,9 @@ $token = Auth::getToken(["userId" => 1, "role" => "admin"]);
 $payload = Auth::validToken($token);
 ```
 
-Guard a route by role or permission with the chainable `role()` and `can()`. Both read the verified `roles` and `permissions` claims from the signed token. A missing token returns 401, a valid token without the role or permission returns 403.
+Tokens live `TINA4_TOKEN_EXPIRES_IN` minutes (then the older `TINA4_TOKEN_LIMIT`, then 60), and a lifetime of `0` means that default. `Authorization: Bearer <TINA4_API_KEY>` opens secured routes for a machine client with no user attached.
+
+Guard a route by role or permission with the chainable `role()` and `can()`. Both read the verified `roles` and `permissions` claims from the signed token. A missing token returns 401, a valid token without the role or permission returns 403. The guard holds on a route marked `->noAuth()` too, and the API key, which carries no roles, gets 403.
 
 ```php
 Router::get("/admin/stats", function ($request, $response) {

@@ -2,7 +2,7 @@
 
 ## 1. The Problem With Hard Dependencies
 
-Your route handler creates a `Tina4::Database` instance directly. Your mailer instantiates its SMTP connection inline. Your PDF generator calls `Tina4::Api.new(...)` inside the method body.
+Your route handler creates a `Tina4::Database` instance directly. Your mailer instantiates its SMTP connection inline. Your PDF generator calls `Tina4::API.new(...)` inside the method body.
 
 Hard dependencies make code hard to test (you cannot swap the real database for a fake one), hard to reconfigure (the connection string is buried in 12 files), and hard to share (every caller creates its own instance instead of sharing one).
 
@@ -32,7 +32,7 @@ Tina4::Container.register(:cache) do
 end
 
 Tina4::Container.register(:stripe) do
-  Tina4::Api.new("https://api.stripe.com", {
+  Tina4::API.new("https://api.stripe.com", headers: {
     "Authorization"  => "Bearer #{ENV['STRIPE_SECRET_KEY']}",
     "Content-Type"   => "application/json",
     "Stripe-Version" => "2024-11-20"

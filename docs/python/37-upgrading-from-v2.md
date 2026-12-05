@@ -491,8 +491,10 @@ TINA4_SECRET=your-long-random-secret-key
 Token lifetime defaults to 60 minutes. Override with:
 
 ```bash
-TINA4_TOKEN_LIMIT=120
+TINA4_TOKEN_EXPIRES_IN=120
 ```
+
+`TINA4_TOKEN_LIMIT` still works as the older name; when both are set, `TINA4_TOKEN_EXPIRES_IN` wins. A lifetime of `0` passed to `get_token()` means this default, not a token that never expires.
 
 ---
 
@@ -513,7 +515,7 @@ Available backends:
 | `file` | Local filesystem (default) | None |
 | `redis` | Redis | `redis` |
 | `valkey` | Valkey | `valkey` |
-| `mongodb` | MongoDB | `pymongo` |
+| `mongodb` | MongoDB | None; `pymongo` when the server needs a login |
 | `database` | Database table | None |
 
 Session cookies default to `SameSite=Lax`. Override with:

@@ -221,7 +221,7 @@ const options = await api.sendRequest("OPTIONS", "/users");
 
 Headers configured with `addHeaders()` / `setBearerToken()` are sent on every request from that instance to its base URL. For different auth, construct a second `Api` instance.
 
-Headers are bound to the client's base URL: a request to a different origin, or a redirect to one, carries only `User-Agent`, `Accept`, `Accept-Encoding`, `Accept-Language`, `Content-Type` and `Content-Length`. A client with no base URL sends its headers to the URL each call names, and drops them on a redirect to another origin.
+Headers are bound to the client's base URL: a request to a different origin, or a redirect to one, carries only `User-Agent`, `Accept`, `Accept-Encoding`, `Accept-Language`, `Content-Type` and `Content-Length`. A client built with no base URL, `new Api("")`, sends its `Authorization` header, and any `Authorization` or `Cookie` header you pass on a call, to the URL that call names. A redirect to another origin still drops them.
 
 ---
 

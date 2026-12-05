@@ -133,8 +133,15 @@ TINA4_DEBUG=yes
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TINA4_SECRET` | (none) | Secret key for JWT and form-token signing (HMAC). At least 32 bytes; generate one with `openssl rand -hex 32` and never commit it. There is no built-in default: a blank or shorter key is refused for signing and verifying, and the server will not start outside dev without a valid one. In dev a blank secret is generated into the gitignored `.env.local`. ADR-0079. |
-| `TINA4_API_KEY` | _(none)_ | Static API key for bearer token authentication. When set, requests with `Authorization: Bearer {TINA4_API_KEY}` are accepted. |
-| `TINA4_TOKEN_LIMIT` | `60` | Token lifetime in minutes. Tokens issued by `get_token()` / `getToken()` expire after this many minutes. |
+| `TINA4_API_KEY` | _(none)_ | Static API key for machine callers. When set, a request with `Authorization: Bearer {TINA4_API_KEY}` passes the gate of every secured route. No user is attached, so a route with a `role()`/`can()` guard answers 403 to it. Read from the Bearer header only, never from a `formToken` field or the session. Unset or blank means no Bearer value counts as the key. |
+| `TINA4_TOKEN_EXPIRES_IN` | `60` | Token lifetime in minutes. Read first: when both this and `TINA4_TOKEN_LIMIT` are set, this one wins. |
+| `TINA4_TOKEN_LIMIT` | `60` | The older name for the token lifetime, read when `TINA4_TOKEN_EXPIRES_IN` is unset. |
+
+Every token carries an expiry. A lifetime of `0` passed to `get_token()` / `getToken()` means the configured default, and so does a negative one (which also logs a warning). A lifetime setting that isn't a positive whole number (`abc`, `1.5`, `0`, `-5`) gives 60 minutes and logs one warning naming the setting.
+
+A credential the request presents is judged where it sits. A Bearer token that fails is a 401, even if the session would have let the request in. The one exception is a failed token in the body `formToken` field: the gate moves on to the session, so a form from an old tab still posts while the session is live. The `FreshToken` header hands back the token that was sent, with the expiry it arrived with.
+
+A route with a role or permission guard keeps that guard even when it is also marked public (`@noauth()`, `->noAuth()`, `.no_auth`, `.noAuth()`), in either order: no token is a 401 and the wrong role is a 403.
 
 ### CSRF Protection
 
@@ -145,8 +152,9 @@ TINA4_DEBUG=yes
 CSRF is **off by default**. When enabled:
 - POST/PUT/PATCH/DELETE requests must include a `formToken` in the request body or an `X-Form-Token` header.
 - GET/HEAD/OPTIONS requests are not checked.
-- Requests with a valid `Authorization: Bearer` token skip CSRF validation.
-- Routes marked `@noauth()` skip CSRF validation.
+- Requests with a valid `Authorization: Bearer` token skip CSRF validation, and so do writes that carry `TINA4_API_KEY` as the Bearer value. A wrong key earns no exemption.
+- The `Bearer` scheme is matched in any case (`bearer`, `BEARER`). A value with spaces around it doesn't exempt the write.
+- Routes marked `@no_csrf()` (`->noCsrf()`, `.no_csrf`, `.noCsrf()`) skip CSRF validation. `@noauth()` does not.
 - Tokens in query strings are **rejected** (security risk).
 
 To turn it on:
@@ -229,8 +237,8 @@ The `X-Content-Type-Options: nosniff` and `X-XSS-Protection: 0` headers are alwa
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | `100` | Maximum requests per window per IP address. |
-| `TINA4_RATE_WINDOW` | `60` | Window duration in seconds. Default: 100 requests per 60 seconds. |
+| `TINA4_RATE_LIMIT` | _(unset: off)_, Node.js `100` | Maximum requests per window per client address. In Python, PHP and Ruby, setting it switches the limiter on; unset means off. Node.js runs the limiter by default at 100. `false`, `0`, `no` or `off` switch it off (logged once). |
+| `TINA4_RATE_WINDOW` | `60` | Window duration in seconds. |
 
 The rate limiter adds three headers to every response:
 
@@ -242,13 +250,21 @@ X-RateLimit-Reset: 60
 
 When the limit is exceeded, the server returns `429 Too Many Requests`.
 
+The policy is read once, at startup. A `TINA4_RATE_LIMIT` or `TINA4_RATE_WINDOW` that isn't a positive whole number stops the start with a `RateLimitConfigError` that names the setting (under PHP-FPM, Apache or `php -S`, every request answers 500 instead). Health and readiness probes are never counted.
+
+The global limiter runs before route matching and the auth gate, so 404s and failed sign-ins count against it. That makes it the one to lean on to slow down password guessing. The client address comes from forwarding headers only when the peer is listed in `TINA4_TRUSTED_PROXIES`.
+
+Python, Ruby and Node.js keep the counts in each process, so with several workers a client gets the limit once per worker. This is a known limitation. PHP keeps the counts in the shared cache (Redis, Valkey or Memcached) or, without one, in a locked file per client under `data/ratelimit/`.
+
 ### Sessions
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TINA4_SESSION_BACKEND` | `file` | Session storage backend. Options: `file`, `redis`, `valkey`, `mongo`, `database`. |
 | `TINA4_SESSION_PATH` | `data/sessions` | Directory for file-based sessions. Relative to the project root. |
-| `TINA4_SESSION_TTL` | `3600` | Session expiry in seconds. Default: 1 hour. |
+| `TINA4_SESSION_TTL` | `3600` | Session expiry in seconds. `0` means the session never expires, and its cookie lasts for the browser session. A negative, decimal or text value uses 3600 and logs one warning. |
+| `TINA4_SESSION_SECURE` | `false` | `true` always sets the cookie's `Secure` flag. Otherwise it is set when the request arrived over HTTPS, read from `X-Forwarded-Proto` only when the peer is listed in `TINA4_TRUSTED_PROXIES`. |
+| `TINA4_TRUSTED_PROXIES` | _(none)_ | Comma-separated proxy addresses whose forwarded headers are believed. They decide the cookie's `Secure` flag, HSTS, the CORS same-origin check and the client address the rate limiter sees. |
 | `TINA4_SESSION_SAMESITE` | `Lax` | SameSite cookie attribute. Options: `Strict`, `Lax`, `None`. |
 
 #### Redis/Valkey Session Backend
@@ -275,8 +291,10 @@ When the limit is exceeded, the server returns `429 Too Many Requests`.
 | `TINA4_SESSION_MONGO_PORT` | `27017` | MongoDB port. |
 | `TINA4_SESSION_MONGO_USERNAME` | _(none)_ | MongoDB username. |
 | `TINA4_SESSION_MONGO_PASSWORD` | _(none)_ | MongoDB password. |
-| `TINA4_SESSION_MONGO_DB` | `tina4_sessions` | MongoDB database name. |
+| `TINA4_SESSION_MONGO_DB` | `tina4` | MongoDB database name. |
 | `TINA4_SESSION_MONGO_COLLECTION` | `sessions` | MongoDB collection for session data. |
+
+With no credentials, the MongoDB store talks to the server through its own built-in client, with no dependency. Once a user name or password is set (in the URI or the two variables above), it logs in through the official driver only: `pymongo` (Python), ext-mongodb plus `mongodb/mongodb` (PHP), the `mongo` gem (Ruby) or the `mongodb` package (Node.js). Without the driver, each session operation fails with an error naming it.
 
 ### Queue
 
@@ -433,7 +451,7 @@ Everything else uses sensible defaults:
 - File-based queue
 - In-memory response cache
 - CORS allows all origins
-- 100 requests per minute rate limit
+- No rate limit, except on Node.js (100 requests a minute); set `TINA4_RATE_LIMIT` to switch it on
 - CSRF protection enabled
 - Security headers active
 
@@ -485,7 +503,7 @@ TINA4_DEBUG=false
 # --- Authentication ---
 TINA4_SECRET=CHANGE_ME
 # TINA4_API_KEY=
-TINA4_TOKEN_LIMIT=60
+TINA4_TOKEN_EXPIRES_IN=60
 
 # --- CSRF ---
 TINA4_CSRF=true
@@ -530,6 +548,8 @@ TINA4_LOG_LEVEL=ERROR
 TINA4_SESSION_BACKEND=file
 # TINA4_SESSION_PATH=data/sessions
 TINA4_SESSION_TTL=3600
+# TINA4_SESSION_SECURE=true
+# TINA4_TRUSTED_PROXIES=127.0.0.1
 # TINA4_SESSION_REDIS_HOST=127.0.0.1
 # TINA4_SESSION_REDIS_PORT=6379
 # TINA4_SESSION_VALKEY_HOST=localhost
@@ -581,7 +601,7 @@ TINA4_SWAGGER_VERSION=1.0.0
 | Count | Category |
 |-------|----------|
 | 3 | Server (HOST, PORT, TINA4_DEBUG) |
-| 3 | Authentication (TINA4_SECRET, TINA4_API_KEY, TINA4_TOKEN_LIMIT) |
+| 4 | Authentication (TINA4_SECRET, TINA4_API_KEY, TINA4_TOKEN_EXPIRES_IN, TINA4_TOKEN_LIMIT) |
 | 1 | CSRF (TINA4_CSRF) |
 | 4 | Database (TINA4_DATABASE_URL, USERNAME, PASSWORD, AUTOCOMMIT) |
 | 2 | DB query cache |

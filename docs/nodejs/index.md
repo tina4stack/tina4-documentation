@@ -179,6 +179,8 @@ TINA4_SESSION_BACKEND=redis
 TINA4_SESSION_REDIS_URL=redis://localhost:6379
 ```
 
+A MongoDB server that needs a login only takes credentials through the official driver: `npm install mongodb`. Sign-in routes call `req.session.regenerate()` before storing who the user is, and `req.session.destroy()` signs them out. `TINA4_SESSION_TTL` (default 3600 seconds) counts from the last request; `0` never expires.
+
 ```typescript
 import { Router } from "tina4-nodejs";
 
@@ -294,6 +296,8 @@ Router.delete("/api/posts/:id", async (req, res) => {
     return res.json({ deleted: true });
 }).can("posts.delete");
 ```
+
+A guard keeps working when the route is also marked `.noAuth()`, in either order. With `TINA4_API_KEY` set, a server-to-server client can send `Authorization: Bearer <key>`: secured routes open to it with no user attached, and `.role()`/`.can()` routes answer 403. A Bearer token that fails verification is a 401, even when the session would have signed the request in.
 
 ### HTML Forms and Tokens <a href="#html-forms-and-tokens" id="html-forms-and-tokens"></a>
 

@@ -27,6 +27,8 @@ The flow:
 
 The data lives server-side. The browser holds the session ID. Nothing else.
 
+Every response for a stored session carries the cookie again, so its expiry moves forward with each visit and an active user isn't signed out one TTL after the first page. If the store can't be read (Redis is down, say), Tina4 keeps the cookie's id but marks the session unconfirmed: for the rest of that request nothing is written under that id and no cookie is sent, so the browser keeps the one it already holds. Under a web server the native PHP session starts in `use_strict_mode`, whatever the host's `php.ini` says, so an id the store never issued is replaced with a fresh one.
+
 ---
 
 ## 3. The Session API
@@ -198,13 +200,23 @@ Already running MongoDB:
 
 ```bash
 TINA4_SESSION_BACKEND=mongodb
-TINA4_SESSION_REDIS_HOST=localhost
-TINA4_SESSION_REDIS_PORT=27017
+TINA4_SESSION_MONGO_URI=mongodb://localhost:27017
 TINA4_SESSION_MONGO_DB=myapp
 TINA4_SESSION_MONGO_COLLECTION=sessions
 ```
 
 TTL indexes handle expired session cleanup.
+
+Without credentials, Tina4 talks to MongoDB through its own built-in client, with no extension or package to install. That suits a local server or a container on a private network. A reply that isn't `ok: 1` fails loudly, naming the command and the server's error.
+
+A server that needs a login is different. Once credentials are set, in the URI or in `TINA4_SESSION_MONGO_USERNAME` and `TINA4_SESSION_MONGO_PASSWORD`, the store logs in through the official driver only:
+
+```bash
+pecl install mongodb          # ext-mongodb, then enable it in php.ini
+composer require mongodb/mongodb
+```
+
+Without them, every session operation fails with an error naming both. The store never talks to the server without logging in, and never falls back to another backend.
 
 ---
 
@@ -467,6 +479,7 @@ Router::post("/login", function ($request, $response) {
         return $response->json(["error" => "Invalid email or password"], 401);
     }
 
+    $request->session->regenerate();
     $request->session->set("user_id", $user["id"]);
     $request->session->set("user_name", $user["name"]);
 
@@ -522,6 +535,7 @@ function rememberMeMiddleware($request, $response, $next) {
     );
 
     if ($user !== null) {
+        $request->session->regenerate();
         $request->session->set("user_id", $user["id"]);
         $request->session->set("user_name", $user["name"]);
     }
@@ -554,6 +568,10 @@ TINA4_SESSION_HTTPONLY=true       # JavaScript cannot access the cookie (default
 TINA4_SESSION_SAMESITE=Lax        # CSRF protection (default)
 ```
 
+### Lifetime
+
+`TINA4_SESSION_TTL` is the number of seconds of inactivity before a session expires (default `3600`). `0` means the session never expires: the record keeps no deadline and the cookie carries no `Max-Age`, so it lasts until the browser closes. A value that isn't a whole number of zero or more (`-1`, `abc`, `12.5`) uses 3600 and logs one warning naming the setting.
+
 ### httpOnly
 
 `TINA4_SESSION_HTTPONLY=true` (default) makes the session cookie invisible to JavaScript. XSS attacks cannot steal the session ID. Almost never a reason to set this to `false`.
@@ -561,6 +579,12 @@ TINA4_SESSION_SAMESITE=Lax        # CSRF protection (default)
 ### secure
 
 `TINA4_SESSION_SECURE=true` restricts the cookie to HTTPS connections. Set to `true` in production. During development with `http://localhost`, set to `false` or the browser will not send the cookie.
+
+Behind a proxy that terminates TLS, PHP sees plain HTTP. Tina4 reads the proxy's `X-Forwarded-Proto` only when the peer is listed in `TINA4_TRUSTED_PROXIES`, and only then does that header turn on the `Secure` flag (for both `tina4_session` and `PHPSESSID`), HSTS and the CORS same-origin check. List your proxy there, or set `TINA4_SESSION_SECURE=true`:
+
+```bash
+TINA4_TRUSTED_PROXIES=10.0.0.5
+```
 
 ### sameSite
 
@@ -600,6 +624,8 @@ Router::post("/logout", function ($request, $response) {
     return $response->redirect("/login");
 });
 ```
+
+`destroy()` on the request's own session is what sends the expired cookie that clears it from the browser. Nothing else sends one: `clear()` empties the data and keeps the session, and a request whose store read failed leaves the browser's cookie alone.
 
 ---
 
@@ -837,7 +863,7 @@ Keyboard has `quantity: 2` (1 + 1). Not two separate entries.
 
 **Cause:** `TINA4_SESSION_SECURE=true` but the app sees HTTP (behind a proxy that terminates SSL).
 
-**Fix:** Ensure the reverse proxy sets `X-Forwarded-Proto: https`. Or verify the connection is HTTPS end-to-end.
+**Fix:** Ensure the reverse proxy sets `X-Forwarded-Proto: https` and list the proxy in `TINA4_TRUSTED_PROXIES` (the header is ignored from any other peer). Or verify the connection is HTTPS end-to-end.
 
 ### 4. Flash Messages Show Twice
 

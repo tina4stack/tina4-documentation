@@ -55,10 +55,10 @@ This chapter lists every variable the Ruby framework reads, grouped by subsystem
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TINA4_SECRET` | `tina4-default-secret` | JWT signing secret. Must be long, random, and unique per environment. **Never commit.** |
-| `TINA4_TOKEN_LIMIT` | `60` | JWT token lifetime in minutes. |
+| `TINA4_TOKEN_EXPIRES_IN` | `60` | Default JWT lifetime in minutes, for every token helper and Frond form tokens. Wins over `TINA4_TOKEN_LIMIT` when both are set. A value that isn't a positive whole number gives 60 with one warning. |
+| `TINA4_TOKEN_LIMIT` | `60` | Older name for the default lifetime in minutes, read when `TINA4_TOKEN_EXPIRES_IN` is unset. Same rules. |
 | `TINA4_JWT_ALGORITHM` | `HS256` | JWT signing algorithm. |
-| `TINA4_API_KEY` | _(empty)_ | Static API key used by `Tina4::Auth.validate_api_key` as a fallback to JWT. |
-| `TINA4_API_KEY` | _(empty)_ | Legacy alias for `TINA4_API_KEY`. |
+| `TINA4_API_KEY` | _(empty)_ | Static API key. Sent as `Authorization: Bearer <key>`, it opens secured routes with no user attached (`request.user` is `nil`), so `role`/`can` routes answer 403 to it, and a write it authenticates skips the CSRF check. Read from the Bearer header only. Unset means off. |
 
 ---
 
@@ -113,7 +113,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` headers are believed. Empty means the direct peer is always treated as the client. |
+| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` / `X-Forwarded-Host` headers are believed. Empty means the direct peer is always treated as the client. It decides the client address the rate limiter counts, the session cookie's `Secure` flag, HSTS and the CORS same-origin check. |
 | `TINA4_ALLOW_PRIVATE_REQUESTS` | _(off)_ | Server-Side Request Forgery (SSRF) opt-out. Off by default, so outbound fetches to private, loopback and link-local addresses are refused. Set truthy only in a trusted internal deployment. |
 
 ---
@@ -122,8 +122,8 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | `100` | Maximum requests per window per IP. Set `0` to disable. |
-| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. |
+| `TINA4_RATE_LIMIT` | _(unset: off)_ | Setting it switches the global limiter on at boot: maximum requests per window per client address. `false`, `0`, `no` or `off` switches every limiter off. Any other value that isn't a positive whole number stops the boot with `Tina4::RateLimitConfigError`. Health and readiness probes are never counted. Counts are per process. |
+| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. A value that isn't a positive whole number stops the boot. |
 
 ---
 
@@ -132,12 +132,12 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TINA4_SESSION_BACKEND` | `file` | Storage backend. Options: `file`, `redis`, `valkey`, `mongo`, `database`. |
-| `TINA4_SESSION_TTL` | `3600` | Session expiry in seconds. |
+| `TINA4_SESSION_TTL` | `3600` | Session lifetime in seconds. `0` never expires, with a cookie that lasts for the browser session. A value that isn't a whole number of zero or more uses 3600 with one warning. |
 | `TINA4_SESSION_SAMESITE` | `Lax` | SameSite cookie attribute. Options: `Strict`, `Lax`, `None`. |
 | `TINA4_SESSION_PATH` | `data/sessions` | Filesystem path for the file backend. |
-| `TINA4_SESSION_NAME` | `tina4_session` | Session cookie name. Used unless the caller passes an explicit `cookie_name`. |
+| `TINA4_SESSION_NAME` | `tina4_session` | Session cookie name. Used unless the caller passes an explicit `cookie_name`. A value that isn't a valid HTTP token is ignored, with one logged error, and `tina4_session` is used. |
 | `TINA4_SESSION_HTTPONLY` | `true` | Sets the `HttpOnly` attribute on the session cookie. Set `false` to allow JavaScript access. |
-| `TINA4_SESSION_SECURE` | `false` | Sets the `Secure` attribute on the session cookie. Enable in production behind HTTPS. |
+| `TINA4_SESSION_SECURE` | `false` | Always sets the `Secure` attribute on the session cookie. Without it, the flag follows the request's scheme, and a proxy's `X-Forwarded-Proto` counts only from `TINA4_TRUSTED_PROXIES`. Set it behind a TLS proxy you can't list. |
 
 ### Valkey/Redis session backend
 
@@ -157,6 +157,16 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 | `TINA4_SESSION_MEMCACHED_HOST` | `localhost` | Memcached host. |
 | `TINA4_SESSION_MEMCACHED_PORT` | `11211` | Memcached port. |
 | `TINA4_SESSION_MEMCACHED_PREFIX` | `tina4:session:` | Key prefix for session entries, so one Memcached instance can serve several apps. |
+
+### MongoDB session backend
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TINA4_SESSION_MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string (`TINA4_SESSION_MONGO_URL` is the older name). |
+| `TINA4_SESSION_MONGO_USERNAME` | _(none)_ | Login user. With credentials here or in the URI, the store needs the official `mongo` gem and fails with an error naming it when the gem is missing. |
+| `TINA4_SESSION_MONGO_PASSWORD` | _(none)_ | Login password. Same rule. |
+| `TINA4_SESSION_MONGO_DB` | `tina4` | Database name. |
+| `TINA4_SESSION_MONGO_COLLECTION` | `sessions` | Collection name. |
 
 ---
 

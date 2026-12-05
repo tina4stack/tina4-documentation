@@ -123,56 +123,45 @@ Preflight `OPTIONS` requests return `204 No Content` with the correct CORS heade
 
 ## 4. Built-in RateLimiterMiddleware
 
-The rate limiter prevents a single client from flooding your API. It uses a sliding-window algorithm that tracks requests per IP in memory. Configure via `.env`:
+The rate limiter prevents a single client from flooding your API. It uses a sliding-window algorithm that tracks requests per IP in memory. In Node.js it's on by default: `startServer()` attaches it to every request at 100 requests per 60 seconds per client address. Change the numbers in `.env`:
 
 ```bash
-TINA4_RATE_LIMIT=60
+TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-This allows 60 requests per 60-second window per IP address. Apply it:
+`TINA4_RATE_LIMIT=off` (or `false`, `0`, `no`) switches it off, and the server logs that once. Any other value that isn't a positive whole number stops the start: `startServer()` rejects with a `RateLimitConfigError` (exported from `tina4-nodejs`) that names the setting. The same goes for `TINA4_RATE_WINDOW`. The policy is read once, before any cluster worker forks, so check both values before you deploy.
 
-```typescript
-Router.use(RateLimiterMiddleware);
-```
+The limiter runs before route matching and before the auth gate. A 404 counts, and so does a request the gate refuses with 401, which is what slows down password guessing. Health and readiness probes (`/health`, `/__health`, `/ready`, `/__ready`, or the paths in `TINA4_HEALTH_PATH` and `TINA4_READINESS_PATH`) are never counted.
 
 When a client exceeds the limit, they receive a `429 Too Many Requests` response with a `Retry-After` header.
 
 Rate limit headers are included in every response:
 
 ```
-X-RateLimit-Limit: 60
-X-RateLimit-Remaining: 57
+X-RateLimit-Limit: 100
+X-RateLimit-Remaining: 97
 X-RateLimit-Reset: 1711113060
 Retry-After: 42
 ```
 
-You can use the `RateLimiterMiddleware` class directly for custom rate limiting logic:
+`X-RateLimit-Reset` is a Unix timestamp in seconds. `Retry-After` appears only on a `429`.
+
+For a stricter limit on one route, give that route its own limiter with `rateLimiter()`:
 
 ```typescript
-import { RateLimiterMiddleware } from "tina4-nodejs";
+import { Router, rateLimiter } from "tina4-nodejs";
 
-function customRateLimit(req, res, next) {
-    const clientIp = req.socket?.remoteAddress ?? "unknown";
-    const result = RateLimiterMiddleware.check(clientIp);
-
-    if (!result.allowed) {
-        res({
-            error: "Too many requests",
-            retry_after: result.reset
-        }, 429);
-        return;
-    }
-
-    res.header("X-RateLimit-Limit", String(result.limit));
-    res.header("X-RateLimit-Remaining", String(result.remaining));
-    res.header("X-RateLimit-Reset", String(result.reset));
-
-    next();
-}
+Router.post("/api/contact", async (req, res) => {
+    return res.json({ sent: true });
+}, [rateLimiter({ limit: 5, windowSeconds: 60 })]);
 ```
 
-Like CORS, the rate limiter is active by default based on your `.env` configuration.
+A limiter given its own `limit` keeps counting even when `TINA4_RATE_LIMIT=off`. A route's limiter runs after the auth gate, so it never sees the requests the gate refused. Leave the global limiter on to count those.
+
+The client address comes from the socket, or from `X-Forwarded-For` when the peer is listed in `TINA4_TRUSTED_PROXIES`. Behind a proxy you haven't listed, every client shares one count.
+
+Counts live in each process's memory. Under cluster mode each worker counts on its own, so the effective limit is roughly the limit times the number of workers. That's a known limitation for now.
 
 ---
 
@@ -246,6 +235,8 @@ Router.use(SecurityHeadersMiddleware);
 ```
 
 Order matters. CORS handles `OPTIONS` preflight first. The rate limiter only counts real requests (not preflight). The logger measures total time including the other middleware. Security headers are added to every response.
+
+`startServer()` already runs a CORS handler, a request logger and the rate limiter on every request, with the rate limiter reading `TINA4_RATE_LIMIT` and `TINA4_RATE_WINDOW`. `RateLimiterMiddleware` reads the same policy, so registering it as well adds a second count of the same numbers; you rarely need it.
 
 ---
 
@@ -546,6 +537,8 @@ Handler
 B: after
 A: after
 ```
+
+The auth gate sits between the global middleware and the route's own. When the gate refuses a request with `401` or `403`, the route's middleware is never entered, so none of its hooks run, before or after. The global middleware registered with `Router.use()` did run its before-hooks, so its after-hooks run too: a request logger or a header-adding class still sees the refused request.
 
 ---
 
@@ -1314,7 +1307,7 @@ Use POST body or X-Form-Token header instead.
 Three scenarios skip CSRF checks automatically:
 
 1. **GET, HEAD, OPTIONS** - Safe methods don't modify state.
-2. **Requests with a valid Bearer token** - API clients authenticate with tokens, not cookies. CSRF only matters for cookie-based sessions.
+2. **Requests with a valid Bearer token or the API key** - API clients authenticate with tokens, not cookies. CSRF only matters for cookie-based sessions. The value must be a valid identity token or `TINA4_API_KEY` itself. The scheme is matched in any case (`Bearer`, `bearer`), but a header with whitespace padded around the value, or a wrong key, earns no exemption.
 3. **Routes with `.noCsrf()`** (or `export const noCsrf = true` in a route file) - the explicit opt-out for server-to-server endpoints (webhooks, payment callbacks) that carry no browser session and so have no cross-site-forgery surface.
 
 `.noAuth()` does **not** skip CSRF. It drops the identity requirement (who), not the origin check (did our own form send this). So a public contact or sign-up form marked `.noAuth()` still renders `{{ form_token() }}` and stays protected against cross-site posts - a public form can be both open to anonymous visitors and CSRF-safe. Reach for `.noCsrf()` only when there is genuinely no browser form behind the write.
@@ -1449,7 +1442,8 @@ export default async function (req: Tina4Request, res: Tina4Response) {
         role: user.role,
     }, secret);
 
-    // Store user in session
+    // Store user in session, under a fresh id
+    req.session.regenerate();
     req.session.set("user_id", user.id);
     req.session.set("email", user.email);
     req.session.set("role", user.role);
@@ -1600,7 +1594,7 @@ function handleLogin(result) {
 
 #### Token Refresh
 
-Tokens expire based on `TINA4_TOKEN_LIMIT` (default: 60 minutes). The `frond.min.js` frontend library handles token refresh automatically; every response includes a `FreshToken` header with a new token. The client stores it and uses it for the next request.
+Tokens expire after `TINA4_TOKEN_EXPIRES_IN` minutes (then the older `TINA4_TOKEN_LIMIT`, then 60). When a form posts a valid auth token in its `formToken` field, the response carries a `FreshToken` header holding that same token, with the expiry it arrived with. `frond.min.js` stores it and sends it as a Bearer token from then on. The gate never extends a token's life: call `refreshToken()` when you want a new one.
 
 For custom AJAX code, read the header yourself:
 
@@ -1621,14 +1615,14 @@ if (freshToken) {
 
 Brute-force login attempts. Credential stuffing. API abuse. Rate limiting stops all of them.
 
-Tina4 includes a sliding-window rate limiter that tracks requests per IP address. It activates automatically.
+Tina4 includes a sliding-window rate limiter that tracks requests per IP address. In Node.js it's on by default; `TINA4_RATE_LIMIT=off` switches it off.
 
 ```bash
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-One hundred requests per sixty seconds per IP. Exceed the limit and the server returns `429 Too Many Requests` with headers telling the client when to retry:
+One hundred requests per sixty seconds per IP. The global limiter runs before routing and the auth gate, so failed sign-ins and 404s count against it. That makes it the one to rely on for slowing down password guessing. Exceed the limit and the server returns `429 Too Many Requests` with headers telling the client when to retry:
 
 ```
 X-RateLimit-Limit: 100
@@ -1636,7 +1630,7 @@ X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 45
 ```
 
-For login routes, consider a stricter limit:
+For login routes, consider a stricter limit on top of the global one:
 
 ```typescript
 // src/routes/api/login/post.ts

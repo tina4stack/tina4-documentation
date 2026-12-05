@@ -50,6 +50,8 @@ curl "http://localhost:7146/api/info?foo=bar"
 {"path":"/api/info"}
 ```
 
+`request.path` is the path the router matches. Percent-escapes are decoded once, except `%2F` and `%25`, which stay encoded so an encoded slash never splits a segment. A request for `/%61pi/info` therefore has `request.path == "/api/info"`, and a middleware that checks the path sees exactly what the router sees. When you need the path exactly as the client sent it, read `request.raw_path`.
+
 ### Path Parameters (Function Arguments)
 
 Path parameters captured from the URL pattern arrive as function arguments. The parameter names in your function signature must match the `{name}` placeholders in the route pattern:
@@ -517,6 +519,8 @@ You can also chain the status with `response.status()`:
 ```python
 return response.status(201).json({"id": 7, "created": True})
 ```
+
+A status set with `response.status()` sticks. A body helper called later without a status of its own, such as `response.json(data)` or `response.render(...)`, keeps it instead of resetting it to 200.
 
 ---
 
