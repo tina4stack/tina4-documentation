@@ -188,6 +188,28 @@
         "a reachable backend is not replaced"
       ],
       "status": "PROVEN in all four 2026-08-04 on the lab (Ubuntu 24.04.4) with TINA4_REQUIRE_SERVICES=1 and zero skips. UNREACHABILITY IS REAL HERE, never simulated: each suite binds port 0, reads the number, releases it, and points a backend at that genuinely closed port, so connect() really fails at the OS level. All four were already correct, so this is the parity lock-in that keeps the other seven rules honest - a cache that silently stops caching looks identical to a cache that is working until the load arrives. The negatives carry the weight. 'the fallback backend actually caches' exists because a no-op backend passes a name check and every write: the case stores a value, reads it back, and confirms it reached the real filesystem, so a fallback that merely WEARS the file backend's name fails. 'a reachable backend is not replaced' pins the opposite direction: a probe that failed open would send every deployment to the file backend and still report a working cache. Mutation-proved in all four by making the fallback land on MEMORY instead of FILE - memory silently loses the cross-process sharing the operator configured, which is the same invisible degradation in a different costume."
+    },
+    {
+      "id": "response-cache-entry-for-credentials-is-served-to-those-credentials-only",
+      "adr": "ADR-0020 (rule 1 amendment 2026-12-05, owner decision)",
+      "rule": "A response to a request that carried credentials (the Authorization header, i.e. a Bearer token or the API key, or a session holding a signed-in identity: _tina4_sso or token) that is stored because it says public, s-maxage or must-revalidate is stored under the method + URL key plus a SHA-256 hash of those credentials, never the raw value, and is served only to a request carrying the same credentials. Anonymous callers and other credentials miss it. A request with credentials still falls back to an entry stored for an anonymous request; anonymous responses keep the earlier rules. Proven with the cache attached app-wide (Python, PHP, Ruby: ahead of the auth gate; Node: on every route of a group, as Node has no app-wide slot for the function-style cache).",
+      "why": "MEASURED 2026-12-05 on v3 (python 9c1857ba, php 1a2d67e4, ruby b917450, nodejs 57262576): with the cache attached app-wide, a secured page for alice sent with public, must-revalidate or public, s-maxage=60 was served from the cache to bob in all four and to anonymous callers in Python, PHP and Ruby (Node's route cache runs after the gate, so anonymous callers got 401 there).",
+      "suites": {
+        "python": "tests/test_response_cache_per_credential.py",
+        "php": "tests/ResponseCachePerCredentialTest.php",
+        "ruby": "spec/response_cache_per_credential_spec.rb",
+        "nodejs": "test/responseCachePerCredential.test.ts"
+      },
+      "proposed_cases": [
+        "response_cache_does_not_serve_a_credentialed_page_to_an_anonymous_caller",
+        "response_cache_does_not_serve_a_credentialed_page_to_another_credential",
+        "response_cache_serves_a_credentialed_page_again_to_the_same_credential",
+        "response_cache_partitions_a_signed_in_session_by_credential",
+        "response_cache_partitions_the_api_key_by_credential",
+        "response_cache_stores_only_a_hash_of_the_credential",
+        "response_cache_still_serves_an_anonymous_page_to_a_credentialed_caller"
+      ],
+      "status": "OWED until the framework PRs on branch fix/cache-per-credential-171 merge into v3; then move proposed_cases to cases. Green and mutation-proved on the branches 2026-12-05 (five mutations per framework: key by URL only, session not treated as a credential, raw credential in the key, lookup ignoring the credential entry, no anonymous fallback; each turned the suite red)."
     }
   ]
 }

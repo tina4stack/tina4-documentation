@@ -219,3 +219,17 @@ Per [[feedback_parity]], [[feedback_no_mock_testing]], [[feedback_conformance_te
 [[feedback_run_tests_on_99]], [[feedback_independent_verification]],
 [[feedback_no_parallel_workers_one_tree]], [[feedback_maintainability_means_less_code]].
 Tracker: `IMPLEMENTATION-3.13.99.md`.
+
+## Batch 8 - 2026-12-05 (3.13.171, decided by the owner)
+
+- Response cache and credentials (72, 80) - option (a): a cached response to a request that carried
+  credentials (a Bearer token, the API key, a session cookie whose session holds a signed-in identity)
+  is only ever served to that same credential. Such entries are keyed by a SHA-256 hash of the
+  credential, never the raw value, so other callers, anonymous ones included, miss them. Responses to
+  anonymous requests keep the current rules. ADR-0020 rule 1 amendment (2026-12-05);
+  `cache_contract.json` `response-cache-entry-for-credentials-is-served-to-those-credentials-only`.
+- AutoCrud read protection (27) - option (a): an opt-in `secure_reads` (Python, Ruby) / `secureReads`
+  (PHP, Node) on the AutoCrud `register`/`discover` API. When true, the list and get-by-id routes
+  require a token, as `secure` routes do, and route lists and Swagger report that. The default stays
+  false, with no behaviour change. ADR-0094 decision 7 amendment (2026-12-05);
+  `autocrud_contract.json` `autocrud-secure-reads-is-opt-in`.
