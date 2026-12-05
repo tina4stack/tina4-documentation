@@ -78,21 +78,7 @@ TINA4_CORS_MAX_AGE=86400
 TINA4_CORS_CREDENTIALS=true
 ```
 
-Apply it to a group:
-
-```ruby
-Tina4::Router.group("/api", middleware: "CorsMiddleware") do
-
-  Tina4::Router.get("/products") do |request, response|
-    response.json({ products: [] })
-  end
-
-  Tina4::Router.post("/products") do |request, response|
-    response.json({ created: true }, 201)
-  end
-
-end
-```
+There is nothing to attach. The server adds the CORS headers to every response and answers preflight `OPTIONS` requests itself, so no route or group names `CorsMiddleware`.
 
 ---
 
@@ -308,7 +294,7 @@ Register globally or apply to groups:
 Tina4::Middleware.use(InputSanitizer)
 
 # On a specific group
-Tina4::Router.group("/api", middleware: "InputSanitizer") do
+Tina4::Router.group("/api", middleware: [InputSanitizer]) do
   # routes here
 end
 ```
@@ -344,13 +330,13 @@ end
 Apply it to protected routes:
 
 ```ruby
-Tina4::Router.group("/api/protected", middleware: "JwtAuthMiddleware") do
+Tina4::Router.group("/api/protected", middleware: [JwtAuthMiddleware]) do
 
-  Tina4::Router.get("/profile") do |request, response|
+  get("/profile") do |request, response|
     response.json({ user: request.user })
   end
 
-  Tina4::Router.post("/settings") do |request, response|
+  post("/settings") do |request, response|
     user_id = request.user["sub"]
     response.json({ updated: true, user_id: user_id })
   end
@@ -365,11 +351,11 @@ end
 Pass middleware as a keyword argument to any route method:
 
 ```ruby
-Tina4::Router.get("/api/data", middleware: "log_request") do |request, response|
+Tina4::Router.get("/api/data", middleware: [method(:log_request)]) do |request, response|
   response.json({ data: [1, 2, 3] })
 end
 
-Tina4::Router.post("/api/data", middleware: ["log_request", "require_json"]) do |request, response|
+Tina4::Router.post("/api/data", middleware: [method(:log_request), method(:require_json)]) do |request, response|
   response.json({ created: true }, 201)
 end
 ```
@@ -383,27 +369,27 @@ For a single middleware, pass a string. For multiple, pass an array. Each middle
 Groups apply middleware to every route inside them:
 
 ```ruby
-# Public API -- its own rate-limit count, CORS enabled
-Tina4::Router.group("/api/public", middleware: ["CorsMiddleware", Tina4::RateLimiterMiddleware]) do
+# Public API -- its own rate-limit count (CORS comes from the server)
+Tina4::Router.group("/api/public", middleware: [Tina4::RateLimiterMiddleware]) do
 
-  Tina4::Router.get("/products") do |request, response|
+  get("/products") do |request, response|
     response.json({ products: [] })
   end
 
-  Tina4::Router.get("/categories") do |request, response|
+  get("/categories") do |request, response|
     response.json({ categories: [] })
   end
 
 end
 
 # Admin API -- auth required, IP restricted, logged
-Tina4::Router.group("/api/admin", middleware: ["log_request", "ip_whitelist", "auth_middleware"]) do
+Tina4::Router.group("/api/admin", middleware: [method(:log_request), method(:ip_whitelist), method(:auth_middleware)]) do
 
-  Tina4::Router.get("/users") do |request, response|
+  get("/users") do |request, response|
     response.json({ users: [] })
   end
 
-  Tina4::Router.delete("/users/{id:int}") do |request, response|
+  delete("/users/{id:int}") do |request, response|
     id = request.params["id"]
     response.json({ deleted: id })
   end
@@ -443,7 +429,7 @@ end
 ```
 
 ```ruby
-Tina4::Router.get("/api/test", middleware: ["middleware_a", "middleware_b", "middleware_c"]) do |request, response|
+Tina4::Router.get("/api/test", middleware: [method(:middleware_a), method(:middleware_b), method(:middleware_c)]) do |request, response|
   $stderr.puts "Handler"
   response.json({ ok: true })
 end
@@ -555,9 +541,9 @@ end
 ```ruby
 # src/routes/api.rb
 
-Tina4::Router.group("/api/v1", middleware: ["add_request_id", "log_request", "CorsMiddleware", "require_api_key"]) do
+Tina4::Router.group("/api/v1", middleware: [method(:add_request_id), method(:log_request), method(:require_api_key)]) do
 
-  Tina4::Router.get("/products") do |request, response|
+  get("/products") do |request, response|
     response.json({ products: [
       { id: 1, name: "Widget", price: 9.99 },
       { id: 2, name: "Gadget", price: 19.99 }
@@ -577,7 +563,7 @@ Build a middleware called `validate_api_key` that:
 2. Validates the key against a comma-separated list stored in the `API_KEYS` environment variable
 3. If the key is missing, returns `401` with `{"error": "API key required"}`
 4. If the key is invalid, returns `403` with `{"error": "Invalid API key"}`
-5. If the key is valid, attaches the key to `request.api_key` and continues
+5. If the key is valid, attaches the key to `request.user` (as `request.user["api_key"]`) and continues
 6. Apply this middleware to a route group with at least two endpoints
 
 ### Setup
@@ -623,16 +609,16 @@ def validate_api_key(request, response, next_handler)
     return response.json({ error: "Invalid API key" }, 403)
   end
 
-  request.api_key = api_key
+  request.user = { "api_key" => api_key }
 
   next_handler.call(request, response)
 end
 
-Tina4::Router.group("/api/partner", middleware: "validate_api_key") do
+Tina4::Router.group("/api/partner", middleware: [method(:validate_api_key)]) do
 
-  Tina4::Router.get("/data") do |request, response|
+  get("/data") do |request, response|
     response.json({
-      authenticated_with: request.api_key,
+      authenticated_with: request.user["api_key"],
       data: [
         { id: 1, value: "alpha" },
         { id: 2, value: "beta" }
@@ -640,9 +626,9 @@ Tina4::Router.group("/api/partner", middleware: "validate_api_key") do
     })
   end
 
-  Tina4::Router.get("/stats") do |request, response|
+  get("/stats") do |request, response|
     response.json({
-      authenticated_with: request.api_key,
+      authenticated_with: request.user["api_key"],
       stats: {
         total_requests: 1423,
         avg_response_ms: 42
@@ -699,7 +685,7 @@ end
 
 **Cause:** `log_request` runs before `add_request_id`. Middleware executes in the order listed.
 
-**Fix:** Put `add_request_id` before `log_request` in the array: `["add_request_id", "log_request"]`.
+**Fix:** Put `add_request_id` before `log_request` in the array: `[method(:add_request_id), method(:log_request)]`.
 
 ### 4. CORS Preflight Returns 404
 

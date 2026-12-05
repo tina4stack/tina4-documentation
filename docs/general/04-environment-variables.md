@@ -452,7 +452,7 @@ Everything else uses sensible defaults:
 - In-memory response cache
 - CORS allows all origins
 - No rate limit, except on Node.js (100 requests a minute); set `TINA4_RATE_LIMIT` to switch it on
-- CSRF protection enabled
+- No CSRF form-token check; set `TINA4_CSRF=true` to switch it on
 - Security headers active
 
 One line. A working development environment. Add variables when you need them. Not before.

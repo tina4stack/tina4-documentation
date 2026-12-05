@@ -70,7 +70,7 @@ Update `.env`:
 
 ```bash
 TINA4_DEBUG=true
-JWT_SECRET=taskflow-dev-secret-change-in-production
+TINA4_SECRET=taskflow-dev-secret-change-in-production
 JWT_EXPIRY=86400
 ```
 
@@ -1456,7 +1456,7 @@ services:
       - TINA4_DEBUG=false
       - TINA4_LOG_LEVEL=WARNING
       - TINA4_TEMPLATE_CACHE_TTL=true
-      - JWT_SECRET=${JWT_SECRET:-change-me-in-production}
+      - TINA4_SECRET=${TINA4_SECRET:?set TINA4_SECRET}
       - TINA4_DATABASE_URL=sqlite:///data/app.db
     volumes:
       - taskflow-data:/app/data

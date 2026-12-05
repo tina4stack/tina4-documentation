@@ -51,13 +51,13 @@ Production secrets never go into version control. The `.env` file is gitignored 
 
 ```bash
 # Docker: pass env vars at runtime
-docker run -e JWT_SECRET=your-secret -e TINA4_DATABASE_URL=sqlite:///data/app.db my-app
+docker run -e TINA4_SECRET=your-secret -e TINA4_DATABASE_URL=sqlite:///data/app.db my-app
 
 # Fly.io: set secrets
-fly secrets set JWT_SECRET=your-secret
+fly secrets set TINA4_SECRET=your-secret
 
 # Railway: use the dashboard or CLI
-railway variables set JWT_SECRET=your-secret
+railway variables set TINA4_SECRET=your-secret
 ```
 
 ---
@@ -220,7 +220,7 @@ docker build -t my-tina4-app .
 docker run -d \
   --name my-app \
   -p 7145:7145 \
-  -e JWT_SECRET=your-production-secret \
+  -e TINA4_SECRET=your-production-secret \
   -v $(pwd)/data:/app/data \
   my-tina4-app
 ```
@@ -340,7 +340,7 @@ services:
     environment:
       - TINA4_DEBUG=false
       - TINA4_LOG_LEVEL=WARNING
-      - JWT_SECRET=${JWT_SECRET}
+      - TINA4_SECRET=${TINA4_SECRET}
       - TINA4_DATABASE_URL=sqlite:///data/app.db
     volumes:
       - app-data:/app/data
@@ -387,7 +387,7 @@ pm.max_spare_servers = 35
 pm.max_requests = 1000
 
 env[TINA4_DATABASE_URL] = sqlite:///var/www/tina4-app/data/app.db
-env[JWT_SECRET] = your-production-secret
+env[TINA4_SECRET] = your-production-secret
 env[TINA4_DEBUG] = false
 env[TINA4_LOG_LEVEL] = WARNING
 ```
@@ -617,7 +617,7 @@ TINA4_ENV_FILE=.env.production tina4 serve --production
 In Docker, pass environment variables directly:
 
 ```bash
-docker run -e TINA4_DEBUG=false -e JWT_SECRET=xxx my-app
+docker run -e TINA4_DEBUG=false -e TINA4_SECRET="$TINA4_SECRET" my-app
 ```
 
 Environment variables set via `docker run -e` or `docker-compose environment:` take precedence over `.env` file values. This lets you use a generic `.env` file in the image and override specific values at runtime.
@@ -688,7 +688,7 @@ services:
       - "traefik.http.routers.app.tls.certresolver=letsencrypt"
     environment:
       - TINA4_DEBUG=false
-      - JWT_SECRET=${JWT_SECRET}
+      - TINA4_SECRET=${TINA4_SECRET}
 
 volumes:
   letsencrypt:
@@ -910,7 +910,7 @@ services:
       - TINA4_DEBUG=false
       - TINA4_LOG_LEVEL=WARNING
       - TINA4_TEMPLATE_CACHE_TTL=true
-      - JWT_SECRET=change-this-to-a-real-secret
+      - TINA4_SECRET=replace-with-the-output-of-openssl-rand-hex-32
       - TINA4_DATABASE_URL=sqlite:///data/app.db
       - TINA4_CORS_ORIGINS=http://localhost:7145
     volumes:

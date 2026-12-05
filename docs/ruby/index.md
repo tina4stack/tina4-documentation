@@ -63,13 +63,13 @@ log_request = lambda do |request, response, next_handler|
   next_handler.call(request, response)
 end
 
-Tina4::Router.get("/api/data", middleware: "log_request") do |request, response|
+Tina4::Router.get("/api/data", middleware: [log_request]) do |request, response|
   response.json({ data: [1, 2, 3] })
 end
 
 # Apply middleware to a group
-Tina4::Router.group("/api/admin", middleware: "require_auth") do
-  Tina4::Router.get("/dashboard") do |request, response|
+Tina4::Router.group("/api/admin", middleware: [log_request]) do
+  get("/dashboard") do |request, response|
     response.json({ page: "admin dashboard" })
   end
 end

@@ -698,7 +698,7 @@ class JwtAuthMiddleware {
         }
 
         const token = authHeader.slice(7);
-        const secret = process.env.TINA4_SECRET || "tina4-default-secret";
+        const secret = process.env.TINA4_SECRET;
         const payload = Auth.validToken(token, secret);
 
         if (!payload) {
@@ -897,7 +897,7 @@ async function authMiddleware(req, res, next) {
     }
 
     const token = authHeader.slice(7);
-    const secret = process.env.TINA4_SECRET || "tina4-default-secret";
+    const secret = process.env.TINA4_SECRET;
     const payload = Auth.validToken(token, secret);
 
     if (!payload) {
@@ -1435,7 +1435,7 @@ export default async function (req: Tina4Request, res: Tina4Response) {
     }
 
     // Generate token with user claims
-    const secret = process.env.TINA4_SECRET || "tina4-default-secret";
+    const secret = process.env.TINA4_SECRET;
     const token: string = getToken({
         sub: user.id,
         email: user.email,

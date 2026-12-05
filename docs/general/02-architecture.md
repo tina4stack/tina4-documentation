@@ -320,7 +320,7 @@ One file controls everything. Not YAML. Not TOML. Not JSON config objects. A `.e
 TINA4_DEBUG=true
 TINA4_PORT=7145
 TINA4_DATABASE_URL=sqlite:///data/app.db
-JWT_SECRET=change-me-in-production
+TINA4_SECRET=replace-with-the-output-of-openssl-rand-hex-32
 ```
 
 Four lines. A working application.

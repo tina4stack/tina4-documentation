@@ -132,7 +132,6 @@ The policy is read once at startup, before cluster workers fork. Health and read
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_SESSION_REDIS_URL` | _(none)_ | Full `redis://` URL. Overrides host/port when set. |
 | `TINA4_SESSION_REDIS_HOST` | `127.0.0.1` | Redis host. |
 | `TINA4_SESSION_REDIS_PORT` | `6379` | Redis port. |
 | `TINA4_SESSION_REDIS_PASSWORD` | _(none)_ | Redis auth password. |

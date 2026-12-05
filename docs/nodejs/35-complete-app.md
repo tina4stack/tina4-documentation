@@ -244,7 +244,7 @@ export function authMiddleware(req, res, next) {
 
     const token = authHeader.substring(7);
 
-    const secret = process.env.TINA4_SECRET || "tina4-default-secret";
+    const secret = process.env.TINA4_SECRET;
     const payload = Auth.validToken(token, secret);
     if (payload === null) {
         res({ error: "Invalid or expired token" }, 401);
@@ -340,7 +340,7 @@ Router.post("/api/auth/login", async (req, res) => {
         return res.status(401).json({ error: "Invalid email or password" });
     }
 
-    const secret = process.env.TINA4_SECRET || "tina4-default-secret";
+    const secret = process.env.TINA4_SECRET;
     const token = Auth.getToken({
         user_id: user.id,
         email: user.email,
@@ -1279,7 +1279,7 @@ services:
       - "7148:7148"
     environment:
       - TINA4_DEBUG=false
-      - TINA4_SECRET=${JWT_SECRET:-change-me-in-production}
+      - TINA4_SECRET=${TINA4_SECRET:?set TINA4_SECRET}
       - TINA4_CACHE_BACKEND=redis
       - TINA4_CACHE_URL=redis://redis:6379
     volumes:
