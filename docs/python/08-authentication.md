@@ -51,6 +51,17 @@ The value is in **minutes**. Common settings:
 | `1440` | 24 hours |
 | `10080` | 7 days |
 
+`TINA4_TOKEN_LIMIT` is the older name for the same setting. Tina4 reads `TINA4_TOKEN_EXPIRES_IN` first, then `TINA4_TOKEN_LIMIT`, then falls back to 60, so when both are set `TINA4_TOKEN_EXPIRES_IN` wins. A value that isn't a positive whole number (`abc`, `1.5`, `0`, `-5`) gives 60 minutes and one warning in the log. It never stops the app.
+
+You can also pass a lifetime per token, in minutes:
+
+```python
+token = get_token(payload, expires_in=15)   # 15 minutes
+token = get_token(payload, expires_in=0)    # the configured default
+```
+
+A lifetime of `0` means the configured default, not "never expires". A negative lifetime also gets the default, with a warning that names the value. Every token Tina4 mints carries an `exp` claim, and the same rule holds for `refresh_token()` and Frond's form tokens.
+
 ### Validating a Token
 
 ```python
@@ -261,6 +272,27 @@ curl http://localhost:7146/api/profile \
   -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 ```
 
+The scheme is read in any case, so `bearer` and `BEARER` work too.
+
+### Where the Gate Looks, and What a Failure Means
+
+On a secured route the gate looks for a credential in three places, in order: the `Authorization: Bearer` header, a `formToken` field in the body, then the session (a live single sign-on identity, then a token stored under `token`).
+
+A credential that's presented and fails ends the search. An expired or badly signed Bearer token gets a 401, even when the session would have let the request in. The one exception is the body `formToken`: that's where Frond puts its form tokens, and a page's form token can expire while the user's session is still live. So a body token that fails is set aside, and the gate moves on to the session as if no body token had been sent.
+
+When a token in the body `formToken` field lets a request in, the response carries that same token back in a `FreshToken` header, so `frond.min.js` can send it as a Bearer token from then on. It isn't re-signed: it keeps the expiry it arrived with.
+
+### The API Key
+
+Set `TINA4_API_KEY` and a server-to-server client can send it as a Bearer value:
+
+```bash
+curl -X POST http://localhost:7146/api/sync \
+  -H "Authorization: Bearer $TINA4_API_KEY"
+```
+
+The key opens every secured route, but it says only that the caller holds your deployment's key, not who the caller is. So no user is attached: `request.user` stays `None`, and a route guarded by `role()` or `can()` answers 403 to it, because those guards need an identity token to read roles from. The key counts in the Bearer header only, never in the body `formToken` or the session, and with `TINA4_API_KEY` unset no Bearer value is treated as a key. It never opens the `/__dev` routes.
+
 ---
 
 ## 6. Protecting Routes
@@ -464,6 +496,8 @@ Granted permissions may carry a wildcard on the dot boundary. A token granted `p
 
 A guarded route requires a token. No token or a bad one returns `401`. A valid token that lacks the role or permission returns `403` -- the caller is who they say, but they cannot do this. Pass both and the handler runs.
 
+A guard also outranks `@noauth()`. Put `@noauth()` on a route that carries `role()` or `can()`, in either order, and the guard still applies: no token is a 401, the wrong role a 403. The route list and the Swagger document show such a route as needing a token.
+
 Roles and permissions are separate claims. Tina4 reads them only from the signed token, so a forged `roles` header changes nothing. The core never turns a role into permissions: a role is not a permission. A legacy singular `role: "admin"` claim still works, and Tina4 reads it as `roles: ["admin"]`.
 
 Mint the token with the claims you want to check:
@@ -562,8 +596,7 @@ TINA4_SESSION_REDIS_PORT=6379
 
 # MongoDB
 TINA4_SESSION_BACKEND=mongodb
-TINA4_SESSION_REDIS_HOST=localhost
-TINA4_SESSION_REDIS_PORT=27017
+TINA4_SESSION_MONGO_URI=mongodb://localhost:27017
 
 # Valkey
 TINA4_SESSION_BACKEND=valkey
@@ -571,7 +604,7 @@ TINA4_SESSION_REDIS_HOST=localhost
 TINA4_SESSION_REDIS_PORT=6379
 ```
 
-File-based sessions work out of the box. No extra dependencies. For production deployments with multiple servers, use Redis or Valkey so sessions are shared across instances.
+File-based sessions work out of the box. No extra dependencies. For production deployments with multiple servers, use Redis or Valkey so sessions are shared across instances. A MongoDB server that needs a login (credentials in the URI, or `TINA4_SESSION_MONGO_USERNAME` / `TINA4_SESSION_MONGO_PASSWORD`) needs `pymongo` installed; without it every session operation fails with an error that names the package.
 
 ### Using Sessions
 
@@ -582,7 +615,9 @@ from tina4_python.core.router import get, post
 
 @post("/login-form")
 async def login_form(request, response):
-    # After validating credentials...
+    # After validating credentials, move to a fresh session id so the
+    # id the browser had before signing in never opens this session
+    request.session.regenerate()
     request.session["user_id"] = 42
     request.session["user_name"] = "Alice"
     request.session["logged_in"] = True
@@ -612,6 +647,8 @@ async def logout(request, response):
 TINA4_SESSION_TTL=3600       # Session lifetime in seconds (default: 3600)
 TINA4_SESSION_NAME=tina4_session  # Cookie name for the session ID
 ```
+
+`TINA4_SESSION_TTL=0` means the session never expires, and its cookie lasts until the browser closes. A negative, decimal or text value uses 3600 and logs one warning. Chapter 9 covers the rest of the session lifecycle.
 
 ---
 
@@ -904,7 +941,7 @@ async def change_password(request, response):
 
 **Problem:** Tokens that worked yesterday now return 401.
 
-**Cause:** The default token lifetime is 60 minutes (`TINA4_TOKEN_EXPIRES_IN=60`). After that, the token is invalid even if the signature is correct.
+**Cause:** The default token lifetime is 60 minutes (`TINA4_TOKEN_EXPIRES_IN=60`, or the older `TINA4_TOKEN_LIMIT`). After that, the token is invalid even if the signature is correct. Passing `expires_in=0` doesn't make a token live for ever: it gets the default too. If an older release ever minted tokens with a lifetime of 0 or less for you, those tokens have no expiry: change `TINA4_SECRET` to retire them.
 
 **Fix:** Issue a new token at login. If your application needs long-lived sessions, use refresh tokens: a short-lived access token (15 minutes) paired with a long-lived refresh token (7 days) that can be used to get a new access token without re-entering credentials.
 
