@@ -132,7 +132,7 @@ Middleware functions form a pipeline. Each one inspects the request, decides whe
 Tina4 ships four built-in middleware:
 
 - **CORS** -- configured via environment variables, runs on every request
-- **Rate limiting** -- 60 requests per minute per IP, out of the box
+- **Rate limiting** -- per client address, switched on by `TINA4_RATE_LIMIT` (Node.js runs it by default at 100 requests a minute); it runs before routing, so failed sign-ins count
 - **Auth gating** -- attach `.secure()` to a route to demand a valid JWT
 - **Request ID tracking** -- generates or reads the `X-Request-ID` header
 
