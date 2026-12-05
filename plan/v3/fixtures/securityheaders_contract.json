@@ -17,7 +17,8 @@
     "  1. REGISTER SecurityHeadersMiddleware in the DEFAULT middleware chain at",
     "     boot, UNCONDITIONALLY (no opt-in) -- a default app emits the headers.",
     "  2. HTTPS-guard HSTS: emit Strict-Transport-Security ONLY on an HTTPS request",
-    "     (proxy-aware: x-forwarded-proto first hop, then the native TLS scheme),",
+    "     (proxy-aware: x-forwarded-proto counts only when the socket peer is",
+    "     listed in TINA4_TRUSTED_PROXIES, else the native TLS scheme),",
     "     NEVER on plain HTTP -- reusing each framework's existing secure-scheme",
     "     detector (Python request.is_secure_scheme(), PHP Request::isSecureScheme(),",
     "     Ruby Request.secure_scheme?(env), Node x-forwarded-proto + socket.encrypted).",
@@ -86,7 +87,7 @@
     {
       "id": "secheaders-hsts-https-guard",
       "adr": "SECHDR-DEC-02",
-      "rule": "Strict-Transport-Security is emitted ONLY on an HTTPS request (proxy-aware: x-forwarded-proto first hop, else the native TLS scheme) and is ABSENT on a plain-HTTP request, even when TINA4_HSTS is set. When present it is exactly max-age=<TINA4_HSTS>; includeSubDomains.",
+      "rule": "Strict-Transport-Security is emitted ONLY on an HTTPS request (proxy-aware: X-Forwarded-Proto counts only when the socket peer is listed in TINA4_TRUSTED_PROXIES (ADR-0082 s2, ADR-0049), else the native TLS scheme) and is ABSENT on a plain-HTTP request, even when TINA4_HSTS is set. When present it is exactly max-age=<TINA4_HSTS>; includeSubDomains.",
       "why": "HSTS had no scheme guard in any framework, so with TINA4_HSTS set it would be emitted on plain HTTP too -- a false HTTPS-only contract, and a bad max-age would go out on every scheme. Guarding it at the scheme makes the HTTPS-only contract real. Mutation-proved: dropping the guard (emit on any scheme) makes the hsts-absent-on-plain-http case go RED.",
       "suites": {
         "ruby": "spec/security_headers_contract_spec.rb",

@@ -6,10 +6,13 @@
     "Claim values: '$issuer' is the test server's issuer URL, '$client_id' is configuration.client_id, '$nonce' is the nonce from the login URL, '$now+N' / '$now-N' are integer seconds from the current time. A claim listed in 'remove' is deleted from the base claims.",
     "Token 'key' names a key in 'keys' to sign with. 'hmac_secret_from' signs HS256 with that key's public SPKI PEM as the HMAC secret (the algorithm-confusion attack). alg 'none' carries an empty signature. 'kid' null means the header has no kid. 'tamper': 'payload' re-encodes the payload with sub changed after signing.",
     "'error' is a substring every framework's SsoError message must contain, so failures read the same in all four.",
+    "2026-12-04 (owner, ADR-0114 amendment): iat is required in both modes and may lie no more than the clock skew in the future; introspection mode checks the ID token's iss, aud/azp, exp, iat, sub and nonce and leaves the signature to TLS (OpenID Connect Core 3.1.3.7); an introspection answer without sub takes the ID token's sub, and UserInfo must match it; JWKS signature verification stays the TINA4_SSO_VERIFY=jwks choice. The invariant id-token-iat-and-introspection-claims is OWED: its cases are proposed_cases until the four suites name them.",
+    "2026-12-05 (maintainer, main session; owner may override; ADR-0114 addendum): TINA4_SSO_CLOCK_SKEW is at most 300 and TINA4_SSO_JWKS_MAX_AGE at most 86400, ASCII digits only; anything else fails configuration naming the variable. The invariant sso-settings-have-ceilings is OWED.",
     "A case or step may carry 'publish' (the key names the JWKS holds before it runs), 'options' (extra Sso options, e.g. jwks_max_age) and 'sleep_seconds' (real wall-clock wait, for the cache max age). 'verify': 'introspection' cases use the provider's introspection endpoint, client_secret 'tina4-secret', and 'introspection_response' (minus any 'remove_introspection' claims)."
   ],
   "version": 1,
   "decided": "2026-12-02",
+  "amended": "2026-12-05",
   "adr": "ADR-0114",
   "configuration": {
     "verify": "jwks",
@@ -94,7 +97,7 @@
     {
       "id": "id-token-claims-are-strict",
       "adr": "ADR-0114",
-      "rule": "sub is a required non-empty string; iss equals the issuer exactly; aud contains the client id; azp, when present, equals it; exp is a required number and now < exp + skew; nbf, when present, is a number and now >= nbf - skew; nonce equals the login nonce; UserInfo merges only when its sub equals the ID token's sub.",
+      "rule": "sub is a required non-empty string; iss equals the issuer exactly; aud contains the client id; azp, when present, equals it; exp is a required number and now < exp + skew; iat is a required number and iat <= now + skew; nbf, when present, is a number and now >= nbf - skew; nonce equals the login nonce; UserInfo merges only when its sub equals the ID token's sub.",
       "suites": {"python": "tests/test_sso_jwks_contract.py", "php": "tests/SsoJwksContractTest.php", "ruby": "spec/sso_jwks_contract_spec.rb", "nodejs": "test/ssoJwksContract.test.ts"},
       "cases": [
         {"name": "token without a subject is rejected", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "remove": ["sub"]}, "expect": "reject", "error": "no subject", "guards_against": "UserInfo supplying an unverified subject"},
@@ -167,13 +170,45 @@
     {
       "id": "userinfo-subject-must-match-the-verified-token",
       "adr": "ADR-0114",
-      "rule": "In introspection mode too, UserInfo is merged only when its sub equals the introspected subject; an introspection response without a sub takes the UserInfo subject. Login and refresh both apply it.",
+      "rule": "In introspection mode too, UserInfo is merged only when its sub equals the subject; an introspection response without a sub takes the ID token's sub (ADR-0114 amendment 2026-12-04), and UserInfo must match it. Login and refresh both apply it.",
       "suites": {"python": "tests/test_sso_jwks_contract.py", "php": "tests/SsoJwksContractTest.php", "ruby": "spec/sso_jwks_contract_spec.rb", "nodejs": "test/ssoJwksContract.test.ts"},
       "cases": [
         {"name": "introspection userinfo for the same subject is merged", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept"},
         {"name": "introspection userinfo for another subject is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "userinfo": {"sub": "someone-else"}, "expect": "reject", "error": "UserInfo subject", "mutation_witness": "merge userinfo without the subject check"},
-        {"name": "introspection without a subject takes the userinfo subject", "verify": "introspection", "remove_introspection": ["sub"], "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept"},
+        {"name": "introspection without a subject takes the userinfo subject", "verify": "introspection", "remove_introspection": ["sub"], "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept", "note": "Name kept because the four suites pin it. Under the 2026-12-04 amendment the subject comes from the ID token (subject-1) and the UserInfo sub (subject-1) matches it, so the outcome is still accept."},
         {"name": "introspection refresh with userinfo for another subject clears sso", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "refresh_userinfo": {"sub": "someone-else"}, "expect": "reject", "error": "UserInfo subject"}
+      ]
+    },
+    {
+      "id": "id-token-iat-and-introspection-claims",
+      "adr": "ADR-0114 (amendment 2026-12-04)",
+      "rule": "iat is required in both modes: a number, and no more than the clock skew in the future (iat <= now + skew). Introspection mode checks the ID token's iss, aud/azp, exp, iat, sub and nonce with the same clock skew, and leaves the signature to TLS (OpenID Connect Core 3.1.3.7): the token comes straight from the token endpoint. When the introspection answer carries a sub, the ID token's sub must equal it; when it has no sub, the ID token's sub is used, and UserInfo must match it. JWKS signature verification stays the TINA4_SSO_VERIFY=jwks choice. OWED (checked 2026-12-05): the four sso-signin-checks suites prove the introspection-mode refusals (without iat, issued in the future, another issuer, another subject), but the jwks-mode iat cases are not in the framework copies of this fixture that the jwks runners read, and no suite checks a non-numeric iat, an iat within the clock skew, the UserInfo case without a subject, or that introspection mode fetches no JWKS.",
+      "proposed_cases": [
+        {"name": "token without iat is rejected", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "remove": ["iat"]}, "expect": "reject", "error": "iat is missing or invalid"},
+        {"name": "token with a non numeric iat is rejected", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iat": "1700000000"}}, "expect": "reject", "error": "iat is missing or invalid"},
+        {"name": "token issued beyond the clock skew in the future is rejected", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iat": "$now+600"}}, "expect": "reject", "error": "issued in the future", "mutation_witness": "drop the iat check"},
+        {"name": "token issued within the clock skew in the future is accepted", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iat": "$now+30"}}, "expect": "accept", "mutation_witness": "ignore the clock skew for iat"},
+        {"name": "introspection token without iat is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "remove": ["iat"]}, "expect": "reject", "error": "iat is missing or invalid"},
+        {"name": "introspection token issued in the future is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iat": "$now+600"}}, "expect": "reject", "error": "issued in the future"},
+        {"name": "introspection token with a wrong issuer is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"iss": "https://issuer.invalid"}}, "expect": "reject", "error": "issuer mismatch"},
+        {"name": "introspection token for another subject is rejected", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1", "claims": {"sub": "someone-else"}}, "expect": "reject"},
+        {"name": "introspection without a subject rejects userinfo for another subject", "verify": "introspection", "remove_introspection": ["sub"], "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "userinfo": {"sub": "someone-else"}, "expect": "reject", "error": "UserInfo subject", "mutation_witness": "take the UserInfo subject when introspection has none"},
+        {"name": "introspection mode does not fetch the jwks", "verify": "introspection", "token": {"alg": "RS256", "key": "rsa-1", "kid": "rsa-1"}, "expect": "accept", "jwks_fetches": 0, "note": "the signature is left to TLS in this mode"}
+      ]
+    },
+    {
+      "id": "sso-settings-have-ceilings",
+      "adr": "ADR-0114 (addendum 2026-12-05)",
+      "rule": "TINA4_SSO_CLOCK_SKEW is a whole number of seconds from 0 to 300 and TINA4_SSO_JWKS_MAX_AGE one from 0 to 86400, written in ASCII digits only. A value above the ceiling or not written in ASCII digits fails configuration with an error naming the variable. The matching Sso options have the same bounds. The defaults stay 60 and 3600. OWED (checked 2026-12-05), and needs a decision: the four sso-time-setting-limits suites accept ' 45 ' (surrounding blanks) as 45, while ADR-0114's addendum and the case below list ' 60' as a value that fails. Either the code or this fixture has to change before the cases can be named.",
+      "proposed_cases": [
+        {"name": "clock skew above 300 fails configuration", "given": "TINA4_SSO_CLOCK_SKEW=301", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_CLOCK_SKEW", "error": "TINA4_SSO_CLOCK_SKEW"},
+        {"name": "clock skew of 300 is accepted", "given": "TINA4_SSO_CLOCK_SKEW=300", "when": "SSO is constructed", "then": "configuration succeeds with a 300 second skew"},
+        {"name": "jwks max age above 86400 fails configuration", "given": "TINA4_SSO_JWKS_MAX_AGE=86401", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_JWKS_MAX_AGE", "error": "TINA4_SSO_JWKS_MAX_AGE"},
+        {"name": "jwks max age of 86400 is accepted", "given": "TINA4_SSO_JWKS_MAX_AGE=86400", "when": "SSO is constructed", "then": "configuration succeeds with a 86400 second max age"},
+        {"name": "a twenty digit clock skew fails configuration", "given": "TINA4_SSO_CLOCK_SKEW=99999999999999999999", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_CLOCK_SKEW, never a saturated or big-integer skew", "error": "TINA4_SSO_CLOCK_SKEW"},
+        {"name": "clock skew not written in ascii digits fails configuration", "given": "TINA4_SSO_CLOCK_SKEW set in turn to '+60', ' 60', '6_0', '6e1', '60.0' and the Arabic-Indic digits for 60", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_CLOCK_SKEW for every value", "error": "TINA4_SSO_CLOCK_SKEW"},
+        {"name": "jwks max age not written in ascii digits fails configuration", "given": "TINA4_SSO_JWKS_MAX_AGE set in turn to '+3600', '1e3' and the fullwidth digits for 3600", "when": "SSO is constructed", "then": "SsoError naming TINA4_SSO_JWKS_MAX_AGE for every value", "error": "TINA4_SSO_JWKS_MAX_AGE"},
+        {"name": "an option above the ceiling fails configuration", "given": "the clock_skew option 301 (and, separately, the jwks_max_age option 86401) with the environment unset", "when": "SSO is constructed", "then": "SsoError naming the matching variable", "error": "TINA4_SSO_"}
       ]
     },
     {

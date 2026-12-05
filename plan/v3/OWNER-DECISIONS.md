@@ -7,6 +7,9 @@ is the authoritative "what was decided", the feature docs carry the detail.
 
 ## Standing (pre-run)
 
+- Align to Python (standing rule, 2026-12-04) - DECIDED: when the frameworks differ and no ADR or owner
+  decision settles the behaviour, the four align to Python. An ADR or an owner decision always comes first;
+  this rule only settles what they leave open. Recorded with Batch 6 below.
 - Frond compiler (50, CP-DEC-01) - DECIDED 2026-08-11: ALL FOUR languages get a Frond compiler (Ruby + Node
   build one matching Python/PHP; requires a parser/AST stage first). Parity/architecture call.
   BUILD DEFERRED to 3.13.100 as a fast-follow (owner call 2026-08-12) - the decision stands; only the
@@ -219,3 +222,59 @@ Per [[feedback_parity]], [[feedback_no_mock_testing]], [[feedback_conformance_te
 [[feedback_run_tests_on_99]], [[feedback_independent_verification]],
 [[feedback_no_parallel_workers_one_tree]], [[feedback_maintainability_means_less_code]].
 Tracker: `IMPLEMENTATION-3.13.99.md`.
+
+## Batch 6 - 2026-12-04 (3.13.170, all DECIDED by owner)
+
+Standing rule: when the frameworks differ and no ADR or owner decision settles it, align to Python.
+
+- API key as Bearer (64, AK-01) - DECIDED option (b), align to Python: `TINA4_API_KEY` sent as
+  `Authorization: Bearer` opens secured routes in all four, with no user attached. Role and permission
+  guards refuse it (403); CSRF does not apply to it. Resolves ADR-0021's open API-key item. ADR-0115;
+  `auth_token_contract.json` `auth-api-key-opens-secured-routes`, `csrf_contract.json` `csrf-api-key-exempt`.
+  Consequence recorded there: a key set only for the MCP fallback (ADR-0082 s4) now opens secured routes.
+- A presented credential that fails (64) - DECIDED: a 401 in all four, with one carve-out: a token in the
+  body `formToken` slot that fails verification does not end the search (ADR-0079 s1.3). A failed Bearer
+  next to a live SSO session is a 401. `FreshToken` hands back the same token and no longer re-signs it with
+  a new lifetime. ADR-0116, extending ADR-0079.
+- Token lifetime 0 (64, EX-01) - DECIDED option (b): a lifetime of 0 or less means the configured default;
+  a negative value also logs a warning. No token is minted without `exp`. Deployments that minted tokens
+  with a lifetime of 0 or less change `TINA4_SECRET` to retire them. ADR-0117.
+- Lifetime setting order (64, EN-01) - DECIDED, align to Python: `TINA4_TOKEN_EXPIRES_IN`, then
+  `TINA4_TOKEN_LIMIT`, then 60 minutes; a value that is not a positive whole number gives 60 and a warning.
+  ADR-0117, which also amends the ADR-0079 s5.3 wording.
+- Expired cookie when another request ended the session (65) - DECIDED: conform to ADR-0087 and Python. An
+  expired cookie goes out only on an explicit `destroy()`; nothing goes out when `save()` finds the session
+  already ended. Recorded in the ADR-0087 consequences note (2026-12-04), which also records that the cookie
+  is re-sent for a stored session, the later save wins across processes, and saves take turns in one process.
+- `TINA4_SESSION_TTL` values (65) - DECIDED: a negative, text or decimal value warns once and uses 3600, in
+  all four. `TINA4_SESSION_TTL=0` still means never expires, and its cookie carries no Max-Age. ADR-0027
+  addendum (2026-12-04).
+- PHP native session strict mode (65) - DECIDED: PHP's own default is `session.use_strict_mode=0`; the
+  framework sets strict mode itself for the native session. ADR-0021 s6 unchanged. ADR-0021 correction note
+  (2026-12-04).
+- SSO ID token (136) - DECIDED: `iat` is required (no more than the clock skew in the future) in both modes;
+  introspection mode checks the ID token's `iss`, `aud`/`azp`, `exp`, `iat`, `sub` and `nonce` and leaves the
+  signature to TLS (OIDC Core 3.1.3.7); an introspection answer without `sub` takes the ID token's `sub`, and
+  UserInfo must match it. JWKS verification stays the `TINA4_SSO_VERIFY=jwks` choice. ADR-0114 amendment
+  (2026-12-04); `sso_jwks_contract.json`.
+- Route limiter and the auth gate (35) - DECIDED: align to Python and the `dispatch_contract.json`
+  middleware-order fixture. Failed sign-ins are counted by the global limiter, which runs before routing in
+  all four; the docs point to the global limiter for slowing down repeated sign-in attempts.
+
+## Batch 7 - 2026-12-05 (3.13.170, decided by maintainer (main session) under the owner's "get it all done"; owner may override)
+
+- SSO setting ceilings (136) - `TINA4_SSO_CLOCK_SKEW` at most 300 and `TINA4_SSO_JWKS_MAX_AGE` at most 86400,
+  ASCII digits only; anything else fails configuration naming the variable. ADR-0114 addendum (2026-12-05);
+  `sso_jwks_contract.json` `sso-settings-have-ceilings` (owed).
+- SSO with the provider down (136) - boot fails only on local misconfiguration or a wrong discovery document;
+  an unreachable provider gets one warning and the app serves; the SSO routes fetch discovery lazily and answer
+  503 `SSO_PROVIDER_UNAVAILABLE`, retrying at most once per 60 s; ordinary routes never contact the provider;
+  PHP under a web server keeps a file cache with a time limit, served stale on error. ADR-0114 addendum
+  (2026-12-05); `sso_contract.json` `provider-outage-does-not-stop-the-app` (owed).
+- Mongo session store (65) - the built-in clients check `ok` and fail loudly; with credentials the official
+  driver is required and its absence is an error naming the package; no hand-rolled SCRAM. ADR-0118.
+- Anonymous form pages (37, 65) - for 3.13.170 they keep storing a session, documented; the signed-CSRF-cookie
+  design (Django model) is ADR-0119, Proposed.
+- Passwords, JSON bodies, time claims (64) - the stored iteration count is ASCII digits, 1 to 5,000,000,
+  enforced in hash and check; a JSON body holding a lone surrogate is malformed; token time claims compare as
+  numbers with no integer wrap, and a non-finite value is a 401. ADR-0079 note (2026-12-05).

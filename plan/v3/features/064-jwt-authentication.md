@@ -196,6 +196,13 @@ provider selection does not yet match that contract.
 
 ## Owner decisions
 
+> **Decided by owner 2026-12-04.** AK-01 / decision 1: option (b), ADR-0115 (the API key opens
+> secured routes with no user attached; role and permission guards refuse it; CSRF does not apply).
+> EX-01 / decision 2: option (b), ADR-0117 (0 or a negative lifetime means the configured default, a
+> negative one also warns, and every token carries `exp`). EN-01: ADR-0117 (`TINA4_TOKEN_EXPIRES_IN`,
+> then `TINA4_TOKEN_LIMIT`, then 60; a bad value gives 60 and a warning). The text below is kept as
+> proposed. See OWNER-DECISIONS.md Batch 6.
+
 Proposed for owner ratification. The uniform behaviour above is already settled by ADR-0021 and the
 2026-08-01 RS256-opt-in ruling; these are the open calls.
 

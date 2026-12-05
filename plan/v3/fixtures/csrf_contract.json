@@ -160,6 +160,16 @@
       ]
     },
     {
+      "id": "csrf-api-key-exempt",
+      "adr": "ADR-0115",
+      "rule": "A write authenticated by TINA4_API_KEY sent as Authorization: Bearer skips CSRF, as a valid Bearer JWT does: the caller presents its credential on every call and no cookie is involved. A Bearer value that is not the key (and not a valid token) earns no exemption, and the request never reaches the handler (ADR-0116). OWED (checked 2026-12-05): all four csrf-and-route-guards suites carry both checks, but the wrong-key test shares no wording across the four names (Python, PHP and Node: 'a wrong API key does not skip the form token check'; Ruby: 'does not skip the check with a wrong key'), and PHP and Node send the key to a public write only.",
+      "why": "CSRF guards browser writes that ride a cookie. A request carrying the deployment's API key in its own header is not a browser request.",
+      "proposed_cases": [
+        {"name": "the api key as bearer skips csrf", "given": "TINA4_CSRF=true, TINA4_API_KEY set and a secured POST route", "when": "the POST carries Authorization: Bearer <TINA4_API_KEY> and no form token", "then": "the write passes (not 403)"},
+        {"name": "a wrong api key earns no csrf exemption", "given": "TINA4_CSRF=true, TINA4_API_KEY set and a secured POST route", "when": "the POST carries Authorization: Bearer with a different value and no form token", "then": "the write is refused (401 or 403), never 200"}
+      ]
+    },
+    {
       "id": "csrf-query-token-rejected",
       "adr": "CSRF-DEC-02",
       "rule": "A formToken presented in the URL query string is REJECTED 403 - a token in the URL leaks through logs, referers and history.",

@@ -17,10 +17,22 @@
     "",
     "Node has no `serve --production` flag and never defaulted debug on, so the",
     "debug-is-explicit invariant names the three frameworks whose CLIs had the",
-    "defect. The PHP-only invariants cover PHP-only runtime paths (Swoole, PSR-7)."
+    "defect. The PHP-only invariants cover PHP-only runtime paths (Swoole, PSR-7).",
+    "",
+    "2026-12-04 (owner): ADR-0115 (the API key as Bearer), ADR-0116 (a presented",
+    "credential that fails is a 401; FreshToken is the same token) and ADR-0117",
+    "(token lifetimes and the setting order) add four invariants. They are OWED:",
+    "their cases are listed under proposed_cases until a named suite carries them",
+    "in all four frameworks.",
+    "",
+    "2026-12-05: auth-failed-credential-is-401 is proven by the four token-handling",
+    "suites merged for 3.13.170. Their test names differ by language, so each case",
+    "name is the wording all four real names share; real_names records each one.",
+    "The other three stay OWED; each rule says what is still missing."
   ],
   "version": 1,
   "decided": "2026-09-24",
+  "amended": "2026-12-04",
   "feature": "Auth-token rules (security hardening)",
   "invariants": [
     {
@@ -126,8 +138,8 @@
     },
     {
       "id": "form-token-lifetime",
-      "adr": "ADR-0079 s5",
-      "rule": "A Frond form token lives TINA4_TOKEN_LIMIT minutes (default 60) in every framework: exp - iat == TINA4_TOKEN_LIMIT * 60 seconds.",
+      "adr": "ADR-0079 s5.3 (wording amended by ADR-0117)",
+      "rule": "A Frond form token lives the configured token lifetime in every framework: TINA4_TOKEN_EXPIRES_IN, then TINA4_TOKEN_LIMIT, then 60 minutes, so exp - iat == lifetime * 60 seconds. The named case sets TINA4_TOKEN_LIMIT alone, where the lifetime is TINA4_TOKEN_LIMIT minutes.",
       "why": "Ruby passed minutes * 60 to an API that takes minutes, so a form token lived 60 hours.",
       "suites": {
         "python": "tests/test_auth_token_contract.py",
@@ -153,6 +165,56 @@
         "serve honours debug false from env file",
         "production flag turns debug off",
         "a missing env file does not enable debug"
+      ]
+    },
+    {
+      "id": "auth-api-key-opens-secured-routes",
+      "adr": "ADR-0115",
+      "rule": "With TINA4_API_KEY set, Authorization: Bearer <TINA4_API_KEY> passes the route auth gate of a secured route in all four frameworks. No user is attached (request.user stays empty). A route with a role or permission guard answers 403 to it. The key is read from the Bearer header only, compared in constant time as bytes, and a non-matching value (non-ASCII included) is refused without raising. With TINA4_API_KEY unset or blank, no Bearer value is the key. OWED (checked 2026-12-05 against the v3 suites): the token-handling suites prove the key opens a secured route with no user and that a role guard answers 403, but no suite in the four sends the key in the body formToken through the gate in Python, sends an unset key through the gate in any of the four, or sends a non-ASCII value of the key's length through the gate outside Ruby (Python checks it on validate_api_key and authenticate_request only).",
+      "proposed_cases": [
+        {"name": "the api key as bearer opens a secured route", "given": "TINA4_API_KEY set and a secured GET route", "when": "the request carries Authorization: Bearer <TINA4_API_KEY>", "then": "200 and request.user is empty"},
+        {"name": "the api key is refused by a role guard", "given": "TINA4_API_KEY set and a secured route with a role guard", "when": "the request carries Authorization: Bearer <TINA4_API_KEY>", "then": "403"},
+        {"name": "the api key in the body form token is not accepted", "given": "TINA4_API_KEY set and a secured POST route", "when": "the body formToken carries the key and no other credential is sent", "then": "401"},
+        {"name": "a non ascii bearer value is refused without raising", "given": "TINA4_API_KEY set", "when": "the Bearer value has the key's length in characters and contains a non-ASCII character", "then": "401, never 500"},
+        {"name": "an unset api key opens nothing", "given": "TINA4_API_KEY unset", "when": "the request carries Authorization: Bearer with an empty or arbitrary value", "then": "401"}
+      ]
+    },
+    {
+      "id": "auth-failed-credential-is-401",
+      "adr": "ADR-0116",
+      "rule": "A credential the request presents that fails verification ends the route gate's search with 401, whatever a later slot holds. A failed Bearer next to a valid session token, a valid body token or a live SSO session is a 401. The one carve-out is the body formToken slot: a token there that fails verification is skipped and the gate moves on to the session. A valid form token in any slot is still skipped (ADR-0079 s1.3).",
+      "suites": {
+        "python": "tests/test_token_handling.py",
+        "php": "tests/TokenHandlingTest.php",
+        "ruby": "spec/token_handling_spec.rb",
+        "nodejs": "test/tokenHandling.test.ts"
+      },
+      "cases": [
+        {"name": "valid session", "given": "a session holding a valid auth token", "when": "the request also carries an expired or badly signed Bearer token", "then": "401", "real_names": {"python": "test_invalid_bearer_is_401_even_with_a_valid_session", "php": "testInvalidBearerIs401EvenWithAValidSession", "ruby": "answers 401 for an invalid Bearer even with a valid session", "nodejs": "invalid Bearer + valid session is 401"}},
+        {"name": "live sso session", "given": "a session holding a live SSO identity", "when": "the request also carries a badly signed Bearer token", "then": "401", "real_names": {"python": "test_invalid_bearer_is_401_even_with_a_live_sso_session", "php": "testInvalidBearerIs401EvenWithALiveSsoSession", "ruby": "answers 401 for an invalid Bearer even with a live SSO session", "nodejs": "invalid Bearer + live SSO session is 401"}},
+        {"name": "expired form token in the body", "given": "a session holding a valid auth token", "when": "the body formToken carries an expired form token", "then": "200, authenticated by the session", "real_names": {"python": "test_expired_form_token_in_the_body_falls_through_to_the_session", "php": "testExpiredFormTokenInTheBodyFallsThroughToTheSession", "ruby": "falls through to the session past an expired form token in the body", "nodejs": "expired form token in the body + valid session is 200"}}
+      ]
+    },
+    {
+      "id": "auth-fresh-token-is-the-same-token",
+      "adr": "ADR-0116",
+      "rule": "When an auth token in the body formToken slot authenticates the request, the FreshToken response header carries that same token, byte for byte. The gate does not re-sign it, so its exp is unchanged. OWED (checked 2026-12-05): the four token-handling suites assert that the FreshToken's exp is never later than the sent token's (fresh token keeps the expiry of the token it replaces), not that it equals the sent token byte for byte.",
+      "proposed_cases": [
+        {"name": "fresh token is the token that was sent", "given": "a secured POST route", "when": "the body formToken carries a valid auth token", "then": "the FreshToken header equals the sent token and its exp is unchanged"}
+      ]
+    },
+    {
+      "id": "auth-token-lifetime",
+      "adr": "ADR-0117",
+      "rule": "Every token helper (get_token / getToken in every form, refresh_token / refreshToken, Frond form tokens) stamps exp = iat + lifetime * 60; no token is minted without exp. A lifetime argument of 0 means the configured default; a negative one also means the default and logs a warning. The default is TINA4_TOKEN_EXPIRES_IN, then TINA4_TOKEN_LIMIT, then 60 minutes; a blank setting counts as unset; the first setting present decides, and a value that is not a positive whole number gives 60 minutes and one warning naming the setting. OWED (checked 2026-12-05): the four token-handling suites prove the lifetime values and the setting order, but none asserts the warning (negative lifetime, bad setting), and the bad-value cases set TINA4_TOKEN_LIMIT, not TINA4_TOKEN_EXPIRES_IN.",
+      "proposed_cases": [
+        {"name": "a lifetime of 0 gives the configured default", "given": "TINA4_TOKEN_EXPIRES_IN=15", "when": "a token is minted with lifetime 0", "then": "exp - iat == 900"},
+        {"name": "a lifetime of 0 with no setting gives 60 minutes", "given": "neither TINA4_TOKEN_EXPIRES_IN nor TINA4_TOKEN_LIMIT set", "when": "a token is minted with lifetime 0", "then": "exp - iat == 3600"},
+        {"name": "a negative lifetime gives the default and warns", "given": "neither setting set", "when": "a token is minted with lifetime -5", "then": "exp - iat == 3600 and one warning names the value"},
+        {"name": "a positive lifetime is used as given", "given": "TINA4_TOKEN_EXPIRES_IN=15", "when": "a token is minted with lifetime 5", "then": "exp - iat == 300"},
+        {"name": "expires in wins when both settings are set", "given": "TINA4_TOKEN_EXPIRES_IN=15 and TINA4_TOKEN_LIMIT=30", "when": "a token is minted with no lifetime argument", "then": "exp - iat == 900"},
+        {"name": "token limit is read when expires in is unset", "given": "TINA4_TOKEN_LIMIT=30 only", "when": "a token is minted with no lifetime argument", "then": "exp - iat == 1800"},
+        {"name": "a bad lifetime setting gives 60 minutes and warns", "given": "TINA4_TOKEN_EXPIRES_IN=abc (and, separately, 1.5, 0 and -5)", "when": "a token is minted with no lifetime argument", "then": "exp - iat == 3600, one warning names TINA4_TOKEN_EXPIRES_IN, and nothing raises"}
       ]
     }
   ]
