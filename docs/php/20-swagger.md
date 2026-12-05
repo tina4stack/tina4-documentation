@@ -336,7 +336,7 @@ A live testing tool inside your documentation. No Postman needed.
 
 Endpoints requiring auth show a lock icon. Click "Authorize" at the top of the Swagger UI. Enter your JWT or API key. All subsequent requests include the header.
 
-Tina4 auto-detects auth requirements from `@secured` and `@noauth` annotations.
+Tina4 auto-detects auth requirements from `@secured` and `@noauth` annotations. A route with a `role()` or `can()` guard is documented as needing a token even when it's also marked `@noauth`, because the gate asks for one.
 
 ---
 
