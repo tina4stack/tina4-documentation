@@ -130,6 +130,9 @@ if [ ${#missing_pkgs[@]} -gt 0 ]; then
 fi
 (exec 3<>/dev/tcp/127.0.0.1/24101) 2>/dev/null \
   || die "the tina4-lab is not answering on 127.0.0.1:24101 - start it with lab/up (on Windows: bash lab/up in Git Bash)"
+# Ultipa is not a container: it runs as a process in WSL (lab/ultipa explains why).
+(exec 3<>/dev/tcp/127.0.0.1/24131) 2>/dev/null \
+  || die "Ultipa is not answering on 127.0.0.1:24131 - start it with: bash $LAB/ultipa start"
 
 # The lab's generated CA lives in the .state of the checkout that ran lab/up,
 # which may not be this one. Ask the running lab where it is.
@@ -190,7 +193,8 @@ PATH="$cli_dir:$PATH"; export PATH
 export UV_CACHE_DIR="$REAL_HOME/.cache/uv"
 export npm_config_cache="$REAL_HOME/.npm"
 export COMPOSER_HOME="$REAL_HOME/.config/composer" COMPOSER_CACHE_DIR="$REAL_HOME/.cache/composer"
-export BUNDLE_PATH="vendor/bundle" BUNDLE_WITH="databases:mysql:odbc:firebird"
+# + graph: the optional group with the tina4-ultipa gem (the lab runs Ultipa).
+export BUNDLE_PATH="vendor/bundle" BUNDLE_WITH="databases:mysql:odbc:firebird:graph"
 # shellcheck disable=SC1091
 . "$LAB/lab-env.sh" "$fw" 2>/dev/null
 export TINA4_NO_BROWSER=true
@@ -213,10 +217,13 @@ case "$fw" in
   python)
     # No --python: uv follows the repo's .python-version (3.13 on v3), exactly as
     # CI's `uv sync` does (CI's setup-python 3.12 only provides the bootstrap).
-    # + the graph drivers: the lab provides Neo4j, Memgraph and ArangoDB (CI does not).
-    run uv sync --extra test --extra neo4j --extra arango || die "uv sync failed (see $log)"
+    # + the graph drivers: the lab provides Neo4j, Memgraph, ArangoDB and Ultipa (CI does not).
+    run uv sync --extra test --extra neo4j --extra arango --extra ultipa || die "uv sync failed (see $log)"
     run uv pip install pytest-timeout firebird-driver || die "uv pip install failed (see $log)"
-    run uv run --no-sync pytest tests/ --timeout=180 --timeout-method=signal -rfE "$@" || rc=$?
+    # Extra args NAME what to run (a file, a -k filter); without them, all of tests/.
+    # Passing tests/ as well would make pytest run the whole suite plus the args.
+    if [ $# -gt 0 ]; then targets=("$@"); else targets=(tests/); fi
+    run uv run --no-sync pytest "${targets[@]}" --timeout=180 --timeout-method=signal -rfE || rc=$?
     summary="$(grep -E '^=+ .*(passed|failed|error|skipped|no tests ran).* in [0-9.]+s' "$log" | tail -1)" ;;
   php)
     # ext-interbase (the native ibase_* Firebird adapter). No distro ships it for
@@ -248,7 +255,40 @@ case "$fw" in
       php -m | grep -qix interbase || die "ext-interbase built but does not load (php -m)"
       echo "== ext-interbase loaded from $ext_so" | tee -a "$log"
     fi
+    # ext-grpc, which the Ultipa driver (tina4stack/ultipa) needs. No PHP 8.4
+    # distro package; built from the PECL release, pinned by version and sha256,
+    # USER-LEVEL as above. The first build takes about 10 minutes; it is reused
+    # until the PHP API version changes. TINA4_WSL_REBUILD_GRPC=1 forces it.
+    if ! php -m | grep -qix grpc; then
+      grpc_ver=1.86.0
+      grpc_sha=7a77368c2d056779c53d7e3446f704ca05db508fc12abff9bdfb184267950717
+      phpize_bin="$(command -v "phpize${TINA4_WSL_PHP:-8.4}" || command -v phpize)"
+      php_config_bin="$(command -v "php-config${TINA4_WSL_PHP:-8.4}" || command -v php-config)"
+      api="$(php -r 'echo PHP_VERSION_ID;')"
+      grpc_tgz="$ROOT/php-ext/grpc-$grpc_ver.tgz"
+      grpc_src="$ROOT/php-ext/grpc-$grpc_ver"
+      grpc_so="$ROOT/php-ext/grpc-$grpc_ver-$api.so"
+      if [ ! -s "$grpc_so" ] || [ "${TINA4_WSL_REBUILD_GRPC:-}" = 1 ]; then
+        mkdir -p "$ROOT/php-ext"
+        [ -s "$grpc_tgz" ] || run curl -fsSLo "$grpc_tgz" "https://pecl.php.net/get/grpc-$grpc_ver.tgz" || die "cannot fetch grpc-$grpc_ver.tgz"
+        echo "$grpc_sha  $grpc_tgz" | sha256sum -c - >/dev/null || die "grpc-$grpc_ver.tgz does not match its pinned sha256"
+        echo "== building ext-grpc $grpc_ver for PHP $api (about 10 minutes the first time)" | tee -a "$log"
+        ( mkdir -p "$grpc_src" && tar -xzf "$grpc_tgz" -C "$grpc_src" --strip-components=1 && cd "$grpc_src" \
+            && "$phpize_bin" >/dev/null && ./configure --quiet --with-php-config="$php_config_bin" >/dev/null \
+            && make -s -j"$(nproc)" >/dev/null ) >>"$log" 2>&1
+        [ -s "$grpc_src/modules/grpc.so" ] || die "ext-grpc build failed (see $log)"
+        cp "$grpc_src/modules/grpc.so" "$grpc_so"
+      fi
+      mkdir -p "$ROOT/php-ini"
+      printf 'extension=%s\n' "$grpc_so" > "$ROOT/php-ini/98-tina4-grpc.ini"
+      export PHP_INI_SCAN_DIR=":$ROOT/php-ini"
+      php -m | grep -qix grpc || die "ext-grpc built but does not load (php -m)"
+      echo "== ext-grpc loaded from $grpc_so" | tee -a "$log"
+    fi
     run composer install --prefer-dist --no-progress --no-interaction || die "composer install failed (see $log)"
+    # The Ultipa driver is a composer `suggest`, not a requirement. Added to this
+    # throwaway clone only; the next run's checkout --force puts composer.json back.
+    run composer require --no-progress --no-interaction "tina4stack/ultipa:^0.2" || die "composer require tina4stack/ultipa failed (see $log)"
     run vendor/bin/phpunit "$@" || rc=$?
     summary="$(grep -E '^(OK \(|OK, but|Tests: [0-9]+|FAILURES!|ERRORS!)' "$log" | tail -2 | paste -sd' ' -)" ;;
   ruby)
@@ -264,7 +304,9 @@ case "$fw" in
     else
       run npm test || rc=$?
     fi
-    summary="$(grep -E 'Grand Total' "$log" | tail -1)" ;;
+    # npm test prints a Grand Total; named files each print their own Results line.
+    summary="$(grep -E 'Grand Total' "$log" | tail -1)"
+    [ -n "$summary" ] || summary="$(grep -E '^ *Results: ' "$log" | sed 's/^ *//' | paste -sd';' -)" ;;
 esac
 
 echo

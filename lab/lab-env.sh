@@ -161,6 +161,9 @@ export TINA4_TEST_S3_URL="http://127.0.0.1:24115"
 export TINA4_TEST_NEO4J_URL="neo4j://neo4j:tina4-graph@127.0.0.1:24122"
 export TINA4_TEST_MEMGRAPH_URL="memgraph://127.0.0.1:24123"
 export TINA4_TEST_ARANGO_URL="arango://root:tina4@127.0.0.1:24124"
+# Ultipa GQLDB CE (24131): not a container - a process in WSL, started by
+# `bash lab/ultipa start` (licence and edge-id setup are explained there).
+export TINA4_TEST_ULTIPA_URL="ultipa://admin:Tina4-graph1@127.0.0.1:24131/default"
 
 # ---- OIDC: Keycloak 26.0 (24125), realm tina4-contract ------------------------
 export TINA4_TEST_OIDC_ISSUER="http://127.0.0.1:24125/realms/tina4-contract"
