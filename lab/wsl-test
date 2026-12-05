@@ -11,7 +11,7 @@
 #         (v3, fix/windows-test-suite), a tag, a commit, or pr/<number>.
 #         Default: v3.
 #   args  passed to the runner: pytest / phpunit / rspec; for nodejs, to
-#         `tsx test/run-all.ts` instead of `npm test`.
+#         each named test file is run with `npx tsx <file>` instead of `npm test`.
 #
 # From Windows: lab\wsl-test.ps1 <fw> [ref] [args]   (runs this inside WSL).
 #
@@ -167,6 +167,22 @@ git -C "$dir" checkout --quiet --force --detach "$sha" || die "git checkout $sha
 # Reset the tree to exactly $sha, keeping only the dependency dirs.
 git -C "$dir" clean -ffdxq -e .venv -e vendor -e node_modules -e .bundle
 
+# The NATIVE tina4 CLI (the Rust client), pinned to the version every repo's CI
+# installs, fetched the way CI fetches it (GitHub release + SHA256SUMS check) into
+# ~/tina4-test/bin, and put FIRST on PATH. It never replaces a `tina4` the user has
+# elsewhere: a pip-installed `tina4` console script (tina4-python's) is a
+# different program, and the metrics / CLI-handoff tests fail on it
+# ("Unknown command").
+cli_ver="${TINA4_WSL_CLI_VERSION:-3.8.98}"
+cli_dir="$ROOT/bin/tina4-cli-$cli_ver"
+if [ ! -x "$cli_dir/tina4" ]; then
+  echo "== fetching the native tina4 CLI $cli_ver (as CI does)"
+  mkdir -p "$cli_dir"
+  base="https://github.com/tina4stack/tina4/releases/download/v$cli_ver"
+  curl -fsSLo "$cli_dir/tina4-linux-amd64" "$base/tina4-linux-amd64"     && curl -fsSLo "$cli_dir/SHA256SUMS" "$base/SHA256SUMS"     && (cd "$cli_dir" && grep ' tina4-linux-amd64$' SHA256SUMS | sha256sum -c - >/dev/null)     && install -m 0755 "$cli_dir/tina4-linux-amd64" "$cli_dir/tina4"     || die "could not fetch and verify the tina4 CLI $cli_ver"
+fi
+PATH="$cli_dir:$PATH"; export PATH
+
 # ---------------------------------------------------------------- 3. the env
 # Package caches stay in the real home (lab-env.sh moves HOME next).
 export UV_CACHE_DIR="$REAL_HOME/.cache/uv"
@@ -183,6 +199,7 @@ log="$ROOT/logs/$fw-$stamp.log"
   echo "== tina4 $fw suite on $(. /etc/os-release && echo "$PRETTY_NAME"), $(uname -r)"
   echo "== $repo @ $sha ($ref)"
   echo "== HOME=$HOME  log=$log"
+  echo "== tina4 CLI: $(tina4 --version 2>/dev/null | tail -1)"
   for n in "${notes[@]}"; do echo "!! $n"; done
 } | tee "$log"
 cd "$dir" || die "cannot cd $dir"
@@ -192,7 +209,8 @@ run() { echo "\$ $*" | tee -a "$log"; "$@" 2>&1 | tee -a "$log"; return "${PIPES
 rc=0
 case "$fw" in
   python)
-    run uv sync --python 3.12 --extra test || die "uv sync failed (see $log)"
+    # + the graph drivers: the lab provides Neo4j, Memgraph and ArangoDB (CI does not).
+    run uv sync --python 3.12 --extra test --extra neo4j --extra arango || die "uv sync failed (see $log)"
     run uv pip install pytest-timeout firebird-driver || die "uv pip install failed (see $log)"
     run uv run --no-sync pytest tests/ --timeout=180 --timeout-method=signal -rfE "$@" || rc=$?
     summary="$(grep -E '^=+ .*(passed|failed|error|skipped|no tests ran).* in [0-9.]+s' "$log" | tail -1)" ;;
@@ -207,7 +225,12 @@ case "$fw" in
   nodejs)
     run npm ci --no-audit --no-fund || die "npm ci failed (see $log)"
     run npm install --no-save --no-audit --no-fund node-firebird || die "npm install node-firebird failed (see $log)"
-    if [ $# -gt 0 ]; then run npx tsx test/run-all.ts "$@" || rc=$?; else run npm test || rc=$?; fi
+    # run-all.ts takes no arguments: with args, run the named test files directly.
+    if [ $# -gt 0 ]; then
+      for f in "$@"; do run npx tsx "$f" || rc=$?; done
+    else
+      run npm test || rc=$?
+    fi
     summary="$(grep -E 'Grand Total' "$log" | tail -1)" ;;
 esac
 

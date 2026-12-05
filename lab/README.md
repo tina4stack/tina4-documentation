@@ -65,11 +65,18 @@ What it does:
   `TINA4_REQUIRE_SERVICES=1` and a throwaway `HOME`. The package caches (uv, npm,
   composer) stay in the real home. The lab's CA is found from the running
   mosquitto container's mount (`TINA4_LAB_STATE` overrides it).
+- **Uses the native tina4 CLI that CI pins** (3.8.98; `TINA4_WSL_CLI_VERSION`
+  overrides it). It is fetched as CI fetches it, the GitHub release checked
+  against `SHA256SUMS`, into `~/tina4-test/bin`, and put first on PATH. A
+  pip-installed `tina4` console script is a different program, and the metrics
+  and CLI-handoff tests fail on it.
 - **Installs and runs as CI does:**
-  - `uv sync --extra test` + `pytest tests/`;
+  - `uv sync --extra test --extra neo4j --extra arango` + `pytest tests/` (the graph
+    drivers because the lab runs the graph engines);
   - `composer install` + `phpunit`;
   - `bundle install` (`BUNDLE_WITH=databases:mysql:odbc:firebird`) + `rspec`;
-  - `npm ci` + `npm test`.
+  - `npm ci` (+ `node-firebird --no-save`, as CI's Firebird job) + `npm test`. Extra
+    args for nodejs are test files, each run with `npx tsx`.
 - **Logs and reports:** the log goes to `~/tina4-test/logs/`, and the last line
   is `== SUMMARY <fw> @ <sha> (<ref>): <the runner's own summary line>`. The
   exit status is the suite's.
