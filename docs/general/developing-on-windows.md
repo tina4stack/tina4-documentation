@@ -68,12 +68,13 @@ The lab stays in Docker Desktop. WSL reaches it on `127.0.0.1`, exactly as Windo
 
 #### One-time installs (Ubuntu 24.04, needs sudo)
 
-Shared client libraries and build tools:
+Build tools, and the native client libraries the repos' CI workflows install:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential git curl unzip \
-  unixodbc odbc-postgresql libfbclient2
+sudo apt-get install -y build-essential git curl unzip
+sudo apt-get install -y unixodbc unixodbc-dev odbc-postgresql libfbclient2 firebird-dev \
+  librdkafka-dev default-libmysqlclient-dev freetds-dev libpq-dev
 ```
 
 PHP 8.4 from the ondrej Personal Package Archive (PPA):
@@ -83,18 +84,20 @@ sudo apt-get install -y software-properties-common
 sudo add-apt-repository -y ppa:ondrej/php
 sudo apt-get update
 sudo apt-get install -y php8.4-cli php8.4-mbstring php8.4-xml php8.4-curl php8.4-zip \
-  php8.4-sqlite3 php8.4-pgsql php8.4-mysql php8.4-redis php8.4-memcached php8.4-mongodb \
-  php8.4-intl php8.4-bcmath php8.4-gd php8.4-odbc php8.4-interbase \
-  unzip composer
-sudo update-alternatives --set php /usr/bin/php8.4   # keep `php` on 8.4 if composer pulled in another
-php -v
+  php8.4-sqlite3 php8.4-pgsql php8.4-mysql php8.4-sybase php8.4-redis php8.4-memcached \
+  php8.4-mongodb php8.4-intl php8.4-bcmath php8.4-gd php8.4-odbc php8.4-interbase \
+  php8.4-imap unzip composer
+sudo update-alternatives --set php /usr/bin/php8.4
+php -v | head -1        # must say 8.4
 ```
+
+`php8.4-sybase` (pdo_dblib) is required, not optional: PHP's Linux CI disables sqlsrv, so the live MSSQL tests run on pdo_dblib over FreeTDS. `lab/wsl-test` also checks for `imap`. The `update-alternatives` step matters because Ubuntu's `composer` package can pull in a newer PHP from the PPA and repoint `php` at it.
 
 Ruby 3.3.10 through rbenv and ruby-build:
 
 ```bash
-sudo apt-get install -y libssl-dev libyaml-dev zlib1g-dev libffi-dev libreadline-dev \
-  libpq-dev libmariadb-dev firebird-dev freetds-dev unixodbc-dev odbc-postgresql
+# Ruby's own build deps; the gems' client libraries came with the line above
+sudo apt-get install -y libssl-dev libyaml-dev zlib1g-dev libffi-dev libreadline-dev
 git clone https://github.com/rbenv/rbenv.git ~/.rbenv
 git clone https://github.com/rbenv/ruby-build.git ~/.rbenv/plugins/ruby-build
 echo 'eval "$(~/.rbenv/bin/rbenv init - bash)"' >> ~/.bashrc
@@ -135,9 +138,28 @@ If you source `lab-env.sh` from a different checkout than the one that ran `lab/
 
 WSL adds the Windows `PATH` to its own. A missing Linux `composer` or `bundle` will quietly resolve to the Windows one under `/mnt/c/...` and fail in odd ways. Check `command -v composer bundle php ruby` before you trust a run.
 
-#### `lab/wsl-test` is coming
+#### `lab/wsl-test`: one command per suite
 
-A runner, `lab/wsl-test` (and `lab\wsl-test.ps1` from Windows), is being written on the branch `feat/lab-wsl-test`; it has no pull request yet. It'll keep WSL-native clones in `~/tina4-test/<repo>`, check out a branch, tag, commit or `pr/<n>`, refuse to start when a toolchain or a CI client package is missing, install the way CI does, and print the runner's summary line. Until it lands, run the steps above by hand.
+`lab/wsl-test` ([tina4-documentation#246](https://github.com/tina4stack/tina4-documentation/pull/246)) does all of the above for you:
+
+```bash
+# inside WSL, from the tina4-documentation checkout
+bash lab/wsl-test <python|php|ruby|nodejs> [ref] [extra test-runner args]
+bash lab/wsl-test php fix/my-branch
+bash lab/wsl-test ruby pr/412 spec/orm_spec.rb
+```
+
+```powershell
+# from Windows
+powershell -ExecutionPolicy Bypass -File lab\wsl-test.ps1 nodejs v3
+```
+
+`ref` is a branch, tag, commit or `pr/<n>` in the framework's GitHub repo, and it defaults to `v3`. Push your branch first: the runner tests its own clone, not your Windows worktree. Then it:
+
+- refuses to start, naming the fix, when a toolchain, a PHP extension or a CI client package is missing, or when the lab isn't answering. It ignores Windows binaries on the `PATH` and never installs anything system-level;
+- keeps a WSL-native clone per repo in `~/tina4-test/<repo>`, checks out the ref detached and resets it with `git clean`, keeping `.venv`, `vendor`, `node_modules` and `.bundle`;
+- fetches CI's pinned native `tina4` CLI (the Rust client), checks it against the release's `SHA256SUMS`, keeps it in `~/tina4-test/bin` and puts it first on `PATH`. The `~/.local/bin/tina4` you may already have in WSL is tina4-python's pip console script, a different program, and the metrics and CLI-handoff tests fail on it with "Unknown command";
+- sources `lab-env.sh <framework>`, installs the way CI does, runs the full suite, tees the log to `~/tina4-test/logs/` and ends with `== SUMMARY <fw> @ <sha> (<ref>): ...`. The exit status is the suite's.
 
 #### Never `rm -rf` inside WSL
 
@@ -255,6 +277,7 @@ The lab's names, network and ports are its own, and it touches nothing else. Do 
 | Gotcha | Symptom | Fix |
 |---|---|---|
 | Firebird: ext-interbase's hidden default link | The suite hung in `DROP TABLE` behind an attachment that should have closed. ext-interbase keeps the last-opened link as its default, so `ibase_close($link)` only dropped one reference. | Release the shared link on the final close (`FirebirdAdapter::releaseSharedLink()`). Check `MON$ATTACHMENTS` when a Firebird test hangs. |
+| The WSL2 virtual machine's wall clock steps | Timing assertions fail at random: MySQL's `SLEEP(2)` returned in 0.65-1.4s, and an interval measured against a service comes out shorter than the wait that produced it. The Docker Desktop VM runs its clock slow, then steps it back into line. | Don't assert tight wall-clock bounds against a service in the VM. Make the test wait on something it controls (hold a row lock for 2s instead of `SLEEP(2)`), leave headroom in a bound, and re-run a lone timing failure before you chase it. |
 | memcached's clock drifts | The over-30-day time to live (TTL) tests fail. memcached counts from its start time with a monotonic clock that runs slow in the Docker Desktop virtual machine, so its "now" falls behind the host. | `bash lab/check` restarts the shared memcached past 2s of skew and logs it. The TTL tests measure the drift themselves and tag `[needs:memcached-clock-in-sync]` when it's out. |
 | MSSQL with ODBC Driver 18 | The connection fails on certificate verification: Driver 18 verifies by default, and the lab's SQL Server certificate is self-signed. | The lab URL carries `?trustServerCertificate=true`, a lab-only opt-in (ADR-0113). Never import a certificate authority into the machine's stores. |
 | ODBC driver missing | Live Open Database Connectivity (ODBC) cases skip with `[needs:odbc-driver]`. | Install the psqlODBC x64 driver (`PostgreSQL Unicode(x64)`) on the host. |
