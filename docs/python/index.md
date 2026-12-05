@@ -221,7 +221,7 @@ All 68 variables: [Chapter 33: Environment Variables](33-environment-variables.m
 
 ### Authentication <a href="#authentication" id="authentication"></a>
 
-POST, PUT, PATCH, and DELETE routes require a Bearer token by default. Pass `Authorization: Bearer TINA4_API_KEY` in the request header. Use `@noauth()` to open a route to everyone. Use `@secured()` to lock a GET route behind authentication.
+POST, PUT, PATCH, and DELETE routes require a Bearer token by default. Pass `Authorization: Bearer <token>` in the request header, either a JWT or the value of `TINA4_API_KEY`. The API key attaches no user, so `role()` and `can()` routes still answer 403 to it. Use `@noauth()` to open a route to everyone. Use `@secured()` to lock a GET route behind authentication.
 
 Without `@noauth()`, an unauthenticated POST returns `{"error":"Unauthorized","message":"Valid authorization token required","status":401}`.
 
@@ -247,7 +247,7 @@ async def verify(request, response):
     return response({"valid": payload is not None})
 ```
 
-Guard a route by role or permission with `role()` and `can()`. Both read the verified `roles` and `permissions` claims from the signed token. A missing token returns 401, a valid token without the role or permission returns 403.
+Guard a route by role or permission with `role()` and `can()`. Both read the verified `roles` and `permissions` claims from the signed token. A missing token returns 401, a valid token without the role or permission returns 403. A guard keeps working on a route that is also marked `@noauth()`.
 
 ```python
 from tina4_python import get, delete, role, can

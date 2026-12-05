@@ -20,6 +20,17 @@ $api = new Api('https://api.example.com');
 
 The `Api` class stores the base URL and shared configuration. Individual requests specify the path.
 
+Calling several hosts from one client? Build it without a base URL and give each call a full URL:
+
+```php
+$api = new Api('');
+$api->setBearerToken($token);
+
+$result = $api->sendRequest('GET', 'https://api.example.com/v1/orders');
+```
+
+With no base URL to bind it to, the Authorization header, and the headers you configured, go to the URL each call names. If the server redirects to another origin, the client drops the Authorization and Cookie headers before it follows.
+
 ---
 
 ## 3. sendRequest()

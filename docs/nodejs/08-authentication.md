@@ -58,10 +58,14 @@ const token = Auth.getToken(payload, secret, 60); // 1 hour (default)
 You can also configure the default expiry in `.env`:
 
 ```bash
-TINA4_TOKEN_LIMIT=1440
+TINA4_TOKEN_EXPIRES_IN=1440
 ```
 
-The value is in minutes. `1440` is 24 hours.
+The value is in minutes. `1440` is 24 hours. Tina4 reads `TINA4_TOKEN_EXPIRES_IN` first, then the older name `TINA4_TOKEN_LIMIT`, then falls back to 60. When both are set, `TINA4_TOKEN_EXPIRES_IN` wins. A value that isn't a positive whole number (`abc`, `1.5`, `0`, `-5`) gives 60 minutes and logs one warning naming the setting.
+
+A lifetime of `0` passed to `getToken()` means that configured default, not "never expires". A negative lifetime means the default too, and logs a warning. Every token Tina4 mints carries an `exp` claim. The same rule covers `refreshToken()` and the form tokens Frond renders.
+
+> **Upgrading:** if your app ever minted tokens with a lifetime of 0 on an older release, those tokens carry no `exp` and never expire. Rotate `TINA4_SECRET` to retire them.
 
 ### Validating a Token
 
@@ -290,6 +294,29 @@ const response = await fetch("/api/profile", {
 
 The token travels in the `Authorization` header with the `Bearer` prefix. The middleware extracts it, verifies it, and populates `req.user` with the decoded payload.
 
+The scheme is read in any case: `Bearer`, `bearer` and `BEARER` all work.
+
+### The API Key as a Bearer Token
+
+Set `TINA4_API_KEY` and a server-to-server client can send the key itself as the Bearer value:
+
+```bash
+curl -X POST http://localhost:7148/api/sync \
+  -H "Authorization: Bearer $TINA4_API_KEY"
+```
+
+The route gate opens every secured route to that request, but no user is attached: `req.user` stays `undefined`. The key says the caller holds the deployment's key, not who the caller is. A route guarded by `.role()` or `.can()` needs an identity token to read claims from, so it answers `403` to the key. The key is read from the `Authorization` header only, never from the body `formToken`, the session or the query string. With `TINA4_API_KEY` unset or blank, no Bearer value counts as the key.
+
+### A Credential That Fails Is a 401
+
+The gate judges each credential in its own slot. If the Bearer token fails verification, the request gets a `401`, even when the session holds a valid token or a live SSO sign-in. A bad Bearer never falls through to the session.
+
+There is one carve-out. An expired or invalid token in the body `formToken` field falls through to the session, as if no body token had been sent. A form rendered in an old tab still submits while the user's session is live.
+
+### FreshToken
+
+When a valid auth token arrives in the body `formToken` field, the gate hands the same token back in the `FreshToken` response header, so `frond.min.js` can send it as a Bearer token from then on. It's the token you sent, with the `exp` it arrived with: the gate doesn't re-sign it or give it a new lifetime. Call `Auth.refreshToken()` yourself when you want a longer-lived credential.
+
 ---
 
 ## 6. Protecting Routes
@@ -505,6 +532,8 @@ Granted permissions may carry a wildcard on the dot boundary. A token granted `p
 
 A guarded route requires a token. No token or a bad one returns `401`. A valid token that lacks the role or permission returns `403` -- the caller is who they say, but they cannot do this. Pass both and the handler runs.
 
+A guard keeps working on a route that is also marked public. `.noAuth().role("admin")` and `.role("admin").noAuth()` both answer `401` with no token and `403` with the wrong role. The route list and the Swagger document report such a route as needing a token. A request authenticated by `TINA4_API_KEY` carries no roles, so a guarded route answers it with `403`.
+
 Roles and permissions are separate claims. Tina4 reads them only from the signed token, so a forged `roles` header changes nothing. The core never turns a role into permissions: a role is not a permission. A legacy singular `role: "admin"` claim still works, and Tina4 reads it as `roles: ["admin"]`.
 
 Mint the token with the claims you want to check:
@@ -595,7 +624,10 @@ Use CSRF tokens for:
 
 You do not need CSRF tokens for:
 - API endpoints that use JWT (the Bearer token already proves the request is intentional)
+- Server-to-server writes that send `TINA4_API_KEY` as the Bearer token
 - Single-page applications that use `fetch()` with custom headers
+
+With `TINA4_CSRF` on, the middleware skips a write whose `Authorization` header carries a valid identity token or the API key. The scheme is matched in any case (`Bearer`, `bearer`, `BEARER`), but the header must read exactly `<scheme> <token>`: a value with whitespace padded around it doesn't earn the exemption, and neither does a wrong key. Those writes still need a form token.
 
 ---
 
@@ -618,16 +650,16 @@ TINA4_SESSION_REDIS_PORT=6379
 
 # MongoDB
 TINA4_SESSION_BACKEND=mongodb
-TINA4_SESSION_REDIS_HOST=localhost
-TINA4_SESSION_REDIS_PORT=27017
+TINA4_SESSION_MONGO_HOST=localhost
+TINA4_SESSION_MONGO_PORT=27017
 
 # Valkey
 TINA4_SESSION_BACKEND=valkey
-TINA4_SESSION_REDIS_HOST=localhost
-TINA4_SESSION_REDIS_PORT=6379
+TINA4_SESSION_VALKEY_HOST=localhost
+TINA4_SESSION_VALKEY_PORT=6379
 ```
 
-File-based sessions work out of the box. No extra dependencies. For production deployments with multiple servers, use Redis or Valkey so sessions are shared across instances.
+File-based sessions work out of the box. No extra dependencies. A MongoDB server that needs a login is the exception: with credentials set, the store logs in through the official `mongodb` package (`npm install mongodb`). For production deployments with multiple servers, use Redis or Valkey so sessions are shared across instances.
 
 ### Using Sessions
 
@@ -638,30 +670,33 @@ import { Router } from "tina4-nodejs";
 
 Router.post("/login-form", async (req, res) => {
     // After validating credentials...
-    req.session.userId = 42;
-    req.session.userName = "Alice";
-    req.session.loggedIn = true;
+    req.session.regenerate(); // a fresh id for the signed-in session
+    req.session.set("userId", 42);
+    req.session.set("userName", "Alice");
+    req.session.set("loggedIn", true);
 
     return res.redirect("/dashboard");
 });
 
 Router.get("/dashboard", async (req, res) => {
-    if (!req.session.loggedIn) {
+    if (!req.session.get("loggedIn")) {
         return res.redirect("/login");
     }
 
     return res.render("dashboard.html", {
-        userName: req.session.userName
+        userName: req.session.get("userName")
     });
 });
 
 Router.post("/logout", async (req, res) => {
-    // Clear all session data
-    req.session = {};
+    // End the session and expire its cookie
+    req.session.destroy();
 
     return res.redirect("/login");
 });
 ```
+
+Call `req.session.regenerate()` at sign-in, before you store who the user is. The session moves to a fresh id, so the id the browser held before signing in doesn't open the signed-in session. `destroy()` is the only call that sends the browser an expired cookie.
 
 Sessions complement JWT tokens. Use JWT for stateless API authentication. Use sessions for traditional web applications with server-rendered pages.
 
@@ -671,6 +706,8 @@ Sessions complement JWT tokens. Use JWT for stateless API authentication. Use se
 TINA4_SESSION_TTL=3600       # Session lifetime in seconds (default: 3600)
 TINA4_SESSION_NAME=tina4_session  # Cookie name for the session ID
 ```
+
+`TINA4_SESSION_TTL=0` means the session never expires, and its cookie lasts until the browser closes. A negative, decimal or text value uses 3600 and logs one warning. Chapter 9 covers the rest of the session lifecycle.
 
 ---
 

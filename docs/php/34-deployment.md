@@ -35,6 +35,8 @@ TINA4_TEMPLATE_CACHE_TTL=true
 
 ```
 
+`TINA4_RATE_LIMIT` switches the rate limiter on; without it there is none. Under php-fpm the counts live in the shared cache (`TINA4_CACHE_BACKEND=redis`, `valkey` or `memcached`) or in small files under `data/ratelimit/`, so every worker sees them. A value that isn't a positive whole number makes every request answer 500, so check it before you deploy.
+
 ### Key Differences from Development
 
 | Setting | Development | Production | Why |
@@ -729,6 +731,12 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
+```
+
+Tina4 believes those forwarded headers only from a peer listed in `TINA4_TRUSTED_PROXIES`. List the proxy, and the client's real address reaches `$request->ip` and the rate limiter, while `X-Forwarded-Proto: https` turns on the session cookies' `Secure` flag, HSTS and the CORS same-origin check. Leave it unset and every client behind the proxy shares one rate limit and the app sees plain HTTP (set `TINA4_SESSION_SECURE=true` to keep the cookie secure anyway):
+
+```bash
+TINA4_TRUSTED_PROXIES=127.0.0.1
 ```
 
 Start four instances on different ports:

@@ -266,7 +266,7 @@ The workflow for testing a secured endpoint:
 3. Test any protected endpoint -- the token travels with each request
 4. Click "Authorize" again and "Logout" to clear it
 
-Tina4 auto-detects auth requirements from `@secured` and `@noauth` decorators. Secured routes show the lock. Public routes show an open lock. Routes without either decorator inherit the default security scheme.
+Tina4 auto-detects auth requirements from `@secured` and `@noauth` decorators. Secured routes show the lock. Public routes show an open lock. Routes without either decorator inherit the default security scheme. A route with a `role()` or `can()` guard shows the lock even when it is also marked `@noauth()`, because the guard still needs a token.
 
 ---
 

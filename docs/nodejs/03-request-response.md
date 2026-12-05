@@ -49,6 +49,14 @@ The URL path without query parameters:
 req.path // "/api/users"
 ```
 
+`req.path` is the path the router matches. Percent-escapes are decoded once, except `%2F` and `%25`, which stay encoded so an escaped slash can never split a segment. A middleware that checks `req.path` sees exactly what the router sees. When you need the path as the client sent it, read `req.rawPath`:
+
+```typescript
+// Request to /files/report%20q1%2F2026
+req.path    // "/files/report q1%2F2026"
+req.rawPath // "/files/report%20q1%2F2026"
+```
+
 ### params
 
 Path parameters from the URL pattern (see Chapter 2):
@@ -275,6 +283,8 @@ Every response method chains with `status()`. The most common ones:
 ```typescript
 return res.status(201).json({ id: 7, created: true });
 ```
+
+A status set with `res.status()` sticks. A later body helper called without a status of its own, such as `res.render("created.html", data)`, keeps it instead of resetting the response to `200`.
 
 ---
 

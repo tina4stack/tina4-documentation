@@ -508,7 +508,7 @@ async def public_info(request, response):
     })
 ```
 
-`@noauth()` tells Tina4 to skip authentication checks for this route, even if global auth middleware is configured in `.env` or applied to the parent group.
+`@noauth()` tells Tina4 to skip authentication checks for this route, even if global auth middleware is configured in `.env` or applied to the parent group. The one exception is a route that also carries a `role()` or `can()` guard: the guard still needs a token, in whichever order the decorators are stacked, so such a route answers 401 without one.
 
 ### @secured() -- Protected GET Routes
 

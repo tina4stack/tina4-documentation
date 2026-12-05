@@ -26,7 +26,7 @@ TINA4_SESSION_BACKEND=file
 |---------|-------------|-----------------|---------|
 | File | `file` | None | Development, single server |
 | Redis | `redis` | `redis` | Production, multi-server |
-| MongoDB | `mongodb` | `pymongo` | Production, document stores |
+| MongoDB | `mongodb` | None; `pymongo` with credentials | Production, document stores |
 | Valkey | `valkey` | `valkey` | Production, Redis alternative |
 | Database | `database` | None | Production, using existing DB |
 
@@ -49,10 +49,14 @@ uv add redis
 
 ```bash
 TINA4_SESSION_BACKEND=mongodb
-TINA4_SESSION_REDIS_HOST=localhost
-TINA4_SESSION_REDIS_PORT=27017
+TINA4_SESSION_MONGO_URI=mongodb://localhost:27017
 TINA4_SESSION_MONGO_DB=tina4_sessions
+# Only for a server that needs a login:
+TINA4_SESSION_MONGO_USERNAME=app
+TINA4_SESSION_MONGO_PASSWORD=secret
 ```
+
+Without a login, the store talks to MongoDB through a small built-in client and needs no package. Give it credentials (in the URI or the two settings above) and it logs in through `pymongo` only, so install it with `uv add pymongo`. If `pymongo` is missing, every session operation fails with an error that names the package; the store never talks to the server without logging in. A reply the server refuses (`ok: 0`) fails loudly too, instead of passing as a save.
 
 ### Valkey Configuration
 
@@ -76,9 +80,17 @@ Stores sessions in the `tina4_session` table using your existing database connec
 TINA4_SESSION_TTL=3600  # 1 hour in seconds (default)
 ```
 
+`TINA4_SESSION_TTL=0` means the session never expires. Its record keeps no deadline, and its cookie goes out with no `Max-Age`, so the browser keeps it until it closes. Any other value that isn't a whole number of seconds (`-1`, `12.5`, `abc`) uses 3600 and logs one warning.
+
 ### Session Cookie
 
-The session cookie is named `tina4_session`. It is `HttpOnly` and `SameSite=Lax` by default. Tina4 manages it automatically -- you never need to set or read it yourself.
+The session cookie is named `tina4_session`. It is `HttpOnly` and `SameSite=Lax` by default. Tina4 manages it automatically -- you never need to set or read it yourself:
+
+- Every response for a stored session carries the cookie again, so an active visitor's cookie keeps moving forward with the session instead of lapsing one TTL after the first visit.
+- A new session the route never wrote to is not saved and gets no cookie.
+- The expired cookie that tells the browser to drop the session goes out only when your code calls `request.session.destroy()`.
+- If the session store can't be read (a Redis outage, say), the request keeps the cookie's id but treats it as unconfirmed: nothing is written under that id for the rest of the request, and no cookie is sent. The visitor's session is still there when the store comes back.
+- An invalid `TINA4_SESSION_NAME` (one that isn't a valid cookie name) is replaced by `tina4_session`, with one logged error.
 
 ---
 
@@ -169,7 +181,9 @@ from tina4_python.core.router import post
 
 @post("/login-form")
 async def login_form(request, response):
-    # After validating credentials...
+    # After validating credentials, start a fresh session id
+    # (see "Regenerate Session ID After Login" below)
+    request.session.regenerate()
     request.session.set("user_id", 42)
     request.session.set("user_name", "Alice")
     request.session.set("role", "admin")
@@ -375,7 +389,8 @@ async def login_form(request, response):
         request.session.flash("message_type", "error")
         return response.redirect("/login")
 
-    # Set session data
+    # Fresh session id at sign-in, then the session data
+    request.session.regenerate()
     request.session.set("user_id", user["id"])
     request.session.set("user_name", user["name"])
     request.session.set("logged_in", True)
@@ -415,6 +430,7 @@ async def remember_me_middleware(request, response, next_handler):
             )
 
             if user:
+                request.session.regenerate()
                 request.session.set("user_id", user["id"])
                 request.session.set("user_name", user["name"])
                 request.session.set("logged_in", True)
@@ -428,14 +444,14 @@ async def remember_me_middleware(request, response, next_handler):
 
 ### Regenerate Session ID After Login
 
-To prevent session fixation attacks, regenerate the session ID after login:
+Call `regenerate()` at sign-in, before you store the user. The id the browser held before signing in may have been handed to it by somebody else, and it must not open the signed-in session. `regenerate()` carries the data over to a fresh id, removes the old record, and the response sends the new cookie:
 
 ```python
 @post("/login-form")
 async def login_form(request, response):
     # After validating credentials...
 
-    # Regenerate session ID (prevents session fixation)
+    # New session id: the pre-sign-in id stops working
     request.session.regenerate()
 
     request.session.set("user_id", user["id"])
@@ -446,7 +462,7 @@ async def login_form(request, response):
 
 ### Destroy a Session
 
-To completely destroy a session (not just clear its data):
+To completely destroy a session (not just clear its data). `destroy()` removes the record, and the response carries an expired cookie so the browser drops the dead id. `clear()` only empties the data and keeps the session and its cookie:
 
 ```python
 @post("/logout")
@@ -457,7 +473,7 @@ async def logout(request, response):
 
 ### Secure Cookie Settings
 
-The session cookie (`tina4_session`) is `HttpOnly` and `SameSite=Lax` by default. For production, ensure HTTPS:
+The session cookie (`tina4_session`) is `HttpOnly` and `SameSite=Lax` by default. It gets the `Secure` flag when the request really arrived over HTTPS, when `SameSite=None`, or when you set `TINA4_SESSION_SECURE=true`. Behind a proxy that ends TLS, the app sees plain HTTP: list the proxy in `TINA4_TRUSTED_PROXIES` so its `X-Forwarded-Proto` header counts, or set `TINA4_SESSION_SECURE=true`. A forwarded header from a peer that isn't listed is ignored. For production, ensure HTTPS:
 
 ```bash
 TINA4_SESSION_SECURE=true     # Only send over HTTPS

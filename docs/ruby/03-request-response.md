@@ -59,6 +59,14 @@ The URL path strips query parameters:
 request.path # "/api/users"
 ```
 
+`request.path` is the path the router matches: every percent-escape is decoded once, except `%2F` and `%25`, which stay encoded so a decoded `/` can't add a path segment. A middleware that checks the path sees what the router sees. `request.raw_path` is the path exactly as the client sent it:
+
+```ruby
+# Request to /files/my%20report/a%2Fb
+request.path     # "/files/my report/a%2Fb"
+request.raw_path # "/files/my%20report/a%2Fb"
+```
+
 ### params
 
 Path parameters from the URL pattern (see Chapter 2). The parameter names match the `{name}` placeholders in the route:
@@ -319,7 +327,7 @@ Set the status with chaining:
 response.status(201).json({ id: 7, created: true })
 ```
 
-Equivalent to `response.json({ id: 7, created: true }, 201)`. Some developers prefer the chained form.
+Equivalent to `response.json({ id: 7, created: true }, 201)`. Some developers prefer the chained form. A status set with `status` sticks: a later `json`, `html`, `render` or `response.call` without a status of its own keeps it.
 
 ---
 

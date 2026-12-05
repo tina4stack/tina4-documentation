@@ -35,6 +35,26 @@ When configured, Tina4 mounts these routes:
 An application route that collides with one of these paths stops startup with
 an error. Tina4 never replaces part of the login flow in silence.
 
+`POST /auth/logout` is public. Sign-out always works: it ends the local Session
+even after the provider's token lifetime has passed, and it answers normally with
+no Session at all. When `TINA4_SSO_POST_LOGOUT_REDIRECT_URI` is unset, the
+provider is sent back to the local return path on the origin of
+`TINA4_SSO_REDIRECT_URI`.
+
+## When the provider is down
+
+Startup stops only for a problem in your own configuration: a missing client id,
+a setting out of range, or a discovery document that's wrong (an issuer that
+doesn't match, or a missing required endpoint). A provider that can't be reached
+at start-up doesn't stop the app. Tina4 logs one warning and serves:
+
+- Ordinary routes and `/health` never contact the provider.
+- The SSO routes fetch the discovery document when they're first used. While the
+  provider stays unreachable they answer `503` with the error code
+  `SSO_PROVIDER_UNAVAILABLE`, and Tina4 tries the provider again at most once
+  every 60 seconds.
+- Once the provider answers, sign-in works with no restart.
+
 ## Protect a route
 
 SSO uses the same `@secured()` gate as local Tina4 authentication.
@@ -150,12 +170,30 @@ the login nonce. A token without a `kid` is accepted only when exactly one
 published key fits its algorithm. Keys are cached for `TINA4_SSO_JWKS_MAX_AGE`
 seconds (default 3600), so a key the provider removes stops working within that
 time; a token signed with a new key makes Tina4 fetch the key set again, at most
-once a minute. In both modes, UserInfo claims are merged only when their `sub`
+once a minute.
+
+`introspection` mode checks the ID token's claims the same way: `iss`, `aud`
+and `azp`, `exp`, `iat`, `sub` and the nonce. The signature is left to the TLS
+connection to the provider in this mode, so no keys are fetched. The ID token's
+`sub` must match the subject the introspection endpoint reports, and a refresh
+that returns a new ID token is checked by the same rules.
+
+In both modes `iat` is required. A token with no `iat`, an `iat` that isn't a
+number, or one issued further in the future than the clock skew allows is
+refused. In both modes, UserInfo claims are merged only when their `sub`
 matches the verified token.
 
+Both settings have a ceiling: `TINA4_SSO_CLOCK_SKEW` at most 300 and
+`TINA4_SSO_JWKS_MAX_AGE` at most 86400. Each takes plain ASCII digits only. A
+larger value, or one written any other way (`+60`, `6e1`, `60.0`), fails
+configuration with an error that names the setting. The same limits apply to
+the `clock_skew` and `jwks_max_age` options when you build the client yourself.
+
 State, nonce, authorization code, and PKCE verifier are one-use. A mismatch or
-replay creates no identity. A failed refresh removes SSO identity rather than
-continuing with expired credentials. Logout always destroys the local Session
+replay creates no identity. A callback with the wrong `state` gets a 400 and
+leaves the sign-in in progress alone, so the real callback can still finish it.
+A failed refresh removes SSO identity rather than continuing with expired
+credentials. Logout always destroys the local Session
 before it contacts the provider.
 
 ## Swagger
