@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Code Infinity
+# SPDX-License-Identifier: MPL-2.0
+#
+# Run one framework's FULL suite on Linux (WSL Ubuntu 24.04, or any Linux box)
+# against the tina4-lab services, the way CI runs it, and print the summary line.
+#
+#   bash lab/wsl-test <python|php|ruby|nodejs> [ref] [extra test-runner args]
+#
+#   ref   anything `git` can resolve in the framework's GitHub repo: a branch
+#         (v3, fix/windows-test-suite), a tag, a commit, or pr/<number>.
+#         Default: v3.
+#   args  passed to the runner: pytest / phpunit / rspec; for nodejs, to
+#         each named test file is run with `npx tsx <file>` instead of `npm test`.
+#
+# From Windows: lab\wsl-test.ps1 <fw> [ref] [args]   (runs this inside WSL).
+#
+# What it does, in order:
+#   1. Refuses, naming the fix, if this is not Linux, if a language toolchain or a
+#      native client library the suite needs is missing (never installs anything
+#      system-level itself), or if the lab is not answering on 127.0.0.1.
+#   2. Keeps a WSL-NATIVE clone per repo under ~/tina4-test/<repo> (never /mnt/c:
+#      9p is slow and Windows checkouts carry CRLF and lose exec bits/symlinks),
+#      fetches, and checks out <ref> detached. `git clean` resets the tree but
+#      keeps the dependency dirs (.venv, vendor, node_modules, .bundle), so a
+#      re-run installs incrementally. Nothing here ever runs `rm -rf`.
+#   3. Sources lab/lab-env.sh <fw>: the canonical TINA4_TEST_* set, the
+#      per-framework databases / cache indexes / memcached, TINA4_REQUIRE_SERVICES=1,
+#      and a throwaway HOME. Package caches stay in the REAL home so installs are
+#      not repeated from scratch on every run.
+#   4. Installs deps the way CI does and runs the full suite, teeing the log to
+#      ~/tina4-test/logs/, then prints the summary line. Exit status is the suite's.
+set -uo pipefail
+
+LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+die() { printf '\n!! wsl-test: %s\n' "$*" >&2; exit 2; }
+
+[ $# -ge 1 ] || die "usage: bash lab/wsl-test <python|php|ruby|nodejs> [ref] [extra args]"
+fw="$1"; shift
+ref="${1:-v3}"; [ $# -gt 0 ] && shift
+case "$fw" in
+  python|py)   fw=python; repo=tina4-python ;;
+  php)         fw=php;    repo=tina4-php ;;
+  ruby|rb)     fw=ruby;   repo=tina4-ruby ;;
+  nodejs|node) fw=nodejs; repo=tina4-nodejs ;;
+  *) die "unknown framework '$fw' (python|php|ruby|nodejs)" ;;
+esac
+
+[ "$(uname -s)" = Linux ] || die "this runs on Linux (WSL Ubuntu). From Windows use: powershell -ExecutionPolicy Bypass -File lab\\wsl-test.ps1 $fw $ref"
+
+# WSL appends the Windows PATH (/mnt/c/...). A Windows composer, bundle or php.exe
+# must never stand in for a missing Linux toolchain, so those entries are dropped.
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd: -)"
+# User-level installs (uv's installer, pipx, cargo) live in ~/.local/bin and
+# ~/.cargo/bin, which a non-login `wsl -- bash` does not put on PATH.
+for d in "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.rbenv/bin" "$HOME/.rbenv/shims"; do
+  [ -d "$d" ] && case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac
+done
+export PATH
+# Ruby comes from rbenv (the owner's install: 3.3.10). Its shims need init, which
+# a non-login shell (wsl.exe -- bash ..., lab/wsl-test.ps1) never ran.
+if command -v rbenv >/dev/null 2>&1; then eval "$(rbenv init - bash)"; fi
+
+# ---------------------------------------------------------------- 1. preflight
+missing_tools=(); missing_pkgs=(); notes=()
+need_tool() { command -v "$1" >/dev/null 2>&1 || missing_tools+=("$1"); }
+need_pkg() {
+  local p
+  for p in "$@"; do
+    dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' || missing_pkgs+=("$p")
+  done
+}
+version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
+
+need_tool git; need_tool curl
+# Native client libraries, as each repo's CI workflow installs them. ODBC: the
+# PostgreSQL driver is registered as "PostgreSQL Unicode" by the Ubuntu package.
+# Firebird: the client library; lab-env sets TINA4_TEST_FIREBIRD_URL, so the
+# Firebird tests run (CI runs them in its separate `firebird` job).
+case "$fw" in
+  python)
+    need_tool uv
+    need_pkg unixodbc odbc-postgresql libfbclient2 ;;
+  php)
+    need_tool php; need_tool composer
+    need_pkg unixodbc odbc-postgresql libfbclient2
+    if command -v php >/dev/null 2>&1; then
+      # The lab's PHP is 8.4 (ppa:ondrej/php). Installing Ubuntu's `composer`
+      # package can pull in a newer PHP and repoint /usr/bin/php, so check what
+      # `php` actually is, not what was installed. TINA4_WSL_PHP overrides 8.4.
+      want_php="${TINA4_WSL_PHP:-8.4}"
+      have_php="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"
+      [ "$have_php" = "$want_php" ] || die "\`php\` is $have_php, the lab expects $want_php.
+     sudo update-alternatives --set php /usr/bin/php$want_php"
+      # CI's setup-php `extensions:` list for the test job, plus Firebird.
+      # pdo_dblib (php$want_php-sybase) is REQUIRED: CI disables sqlsrv on Linux
+      # so the live MSSQL tests run on pdo_dblib (FreeTDS); without it they fail.
+      for ext in pdo_pgsql pgsql mysqli pdo_mysql pdo_dblib mongodb sockets sqlite3 pdo_sqlite pdo_odbc imap mbstring curl pdo_firebird; do
+        php -m 2>/dev/null | grep -qix "$ext" || missing_tools+=("php-ext:$ext")
+      done
+    fi ;;
+  ruby)
+    need_tool ruby; need_tool bundle
+    need_pkg librdkafka-dev default-libmysqlclient-dev freetds-dev unixodbc-dev odbc-postgresql firebird-dev
+    if command -v ruby >/dev/null 2>&1; then
+      version_ge "$(ruby -e 'print RUBY_VERSION')" 3.2 || missing_tools+=("ruby>=3.2 (have $(ruby -e 'print RUBY_VERSION'))")
+    fi ;;
+  nodejs)
+    need_tool node; need_tool npm
+    need_pkg unixodbc unixodbc-dev odbc-postgresql
+    if command -v node >/dev/null 2>&1; then
+      version_ge "$(node -p 'process.versions.node')" 22.0.0 || missing_tools+=("node>=22 (have $(node -v))")
+    fi ;;
+esac
+
+if [ ${#missing_tools[@]} -gt 0 ]; then
+  die "the $fw toolchain is incomplete: ${missing_tools[*]}
+   Nothing was run. The one-time install is in lab/README.md (\"Linux suites in WSL\")."
+fi
+if [ ${#missing_pkgs[@]} -gt 0 ]; then
+  if [ "${TINA4_WSL_ALLOW_MISSING_CLIENTS:-}" = 1 ]; then
+    notes+=("RUNNING WITHOUT client packages: ${missing_pkgs[*]} - the tests that need them WILL fail; that is the environment, not the code")
+  else
+    die "native client packages the $fw suite needs are missing:
+     sudo apt-get install -y ${missing_pkgs[*]}
+   (or TINA4_WSL_ALLOW_MISSING_CLIENTS=1 to run anyway and see those tests fail)"
+  fi
+fi
+(exec 3<>/dev/tcp/127.0.0.1/24101) 2>/dev/null \
+  || die "the tina4-lab is not answering on 127.0.0.1:24101 - start it with lab/up (on Windows: bash lab/up in Git Bash)"
+
+# The lab's generated CA lives in the .state of the checkout that ran lab/up,
+# which may not be this one. Ask the running lab where it is.
+if [ -z "${TINA4_LAB_STATE:-}" ]; then
+  src="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/mosquitto/certs"}}{{.Source}}{{end}}{{end}}' tina4-lab-mosquitto 2>/dev/null || true)"
+  case "$src" in
+    [A-Za-z]:[\\/]*) command -v wslpath >/dev/null 2>&1 && src="$(wslpath -u "$src")" ;;
+    /run/desktop/mnt/host/[a-z]/*) src="/mnt/${src#/run/desktop/mnt/host/}" ;;
+  esac
+  [ -n "$src" ] && [ -s "$src/ca.crt" ] && TINA4_LAB_STATE="$(dirname "$src")"
+fi
+[ -n "${TINA4_LAB_STATE:-}" ] && [ -s "$TINA4_LAB_STATE/certs/ca.crt" ] \
+  || die "cannot find the lab CA (certs/ca.crt). Set TINA4_LAB_STATE to the lab/.state dir of the checkout that ran lab/up."
+export TINA4_LAB_STATE
+
+# ---------------------------------------------------------------- 2. the clone
+REAL_HOME="$HOME"
+ROOT="${TINA4_WSL_ROOT:-$REAL_HOME/tina4-test}"
+case "$ROOT" in /mnt/*) die "TINA4_WSL_ROOT=$ROOT is on a Windows drive; keep the clones on the Linux filesystem" ;; esac
+mkdir -p "$ROOT/logs"
+dir="$ROOT/$repo"
+if [ ! -d "$dir/.git" ]; then
+  echo "== cloning $repo into $dir"
+  git clone --quiet "https://github.com/tina4stack/$repo.git" "$dir" || die "git clone failed"
+fi
+echo "== fetching $repo"
+git -C "$dir" fetch --quiet --prune --tags origin '+refs/heads/*:refs/remotes/origin/*' || die "git fetch failed"
+case "$ref" in
+  pr/[0-9]*) git -C "$dir" fetch --quiet origin "+refs/pull/${ref#pr/}/head:refs/remotes/origin/$ref" || die "cannot fetch $ref" ;;
+esac
+sha=""
+for cand in "refs/remotes/origin/$ref" "$ref"; do
+  sha="$(git -C "$dir" rev-parse --verify -q "$cand^{commit}" 2>/dev/null)" && break
+done
+[ -n "$sha" ] || die "cannot resolve '$ref' in $repo (branch, tag, commit or pr/<n>)"
+git -C "$dir" checkout --quiet --force --detach "$sha" || die "git checkout $sha failed"
+# Reset the tree to exactly $sha, keeping only the dependency dirs.
+git -C "$dir" clean -ffdxq -e .venv -e vendor -e node_modules -e .bundle
+
+# The NATIVE tina4 CLI (the Rust client), pinned to the version every repo's CI
+# installs, fetched the way CI fetches it (GitHub release + SHA256SUMS check) into
+# ~/tina4-test/bin, and put FIRST on PATH. It never replaces a `tina4` the user has
+# elsewhere: a pip-installed `tina4` console script (tina4-python's) is a
+# different program, and the metrics / CLI-handoff tests fail on it
+# ("Unknown command").
+cli_ver="${TINA4_WSL_CLI_VERSION:-3.8.98}"
+cli_dir="$ROOT/bin/tina4-cli-$cli_ver"
+if [ ! -x "$cli_dir/tina4" ]; then
+  echo "== fetching the native tina4 CLI $cli_ver (as CI does)"
+  mkdir -p "$cli_dir"
+  base="https://github.com/tina4stack/tina4/releases/download/v$cli_ver"
+  curl -fsSLo "$cli_dir/tina4-linux-amd64" "$base/tina4-linux-amd64"     && curl -fsSLo "$cli_dir/SHA256SUMS" "$base/SHA256SUMS"     && (cd "$cli_dir" && grep ' tina4-linux-amd64$' SHA256SUMS | sha256sum -c - >/dev/null)     && install -m 0755 "$cli_dir/tina4-linux-amd64" "$cli_dir/tina4"     || die "could not fetch and verify the tina4 CLI $cli_ver"
+fi
+PATH="$cli_dir:$PATH"; export PATH
+
+# ---------------------------------------------------------------- 3. the env
+# Package caches stay in the real home (lab-env.sh moves HOME next).
+export UV_CACHE_DIR="$REAL_HOME/.cache/uv"
+export npm_config_cache="$REAL_HOME/.npm"
+export COMPOSER_HOME="$REAL_HOME/.config/composer" COMPOSER_CACHE_DIR="$REAL_HOME/.cache/composer"
+export BUNDLE_PATH="vendor/bundle" BUNDLE_WITH="databases:mysql:odbc:firebird"
+# shellcheck disable=SC1091
+. "$LAB/lab-env.sh" "$fw" 2>/dev/null
+export TINA4_NO_BROWSER=true
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+log="$ROOT/logs/$fw-$stamp.log"
+{
+  echo "== tina4 $fw suite on $(. /etc/os-release && echo "$PRETTY_NAME"), $(uname -r)"
+  echo "== $repo @ $sha ($ref)"
+  echo "== HOME=$HOME  log=$log"
+  echo "== tina4 CLI: $(tina4 --version 2>/dev/null | tail -1)"
+  for n in "${notes[@]}"; do echo "!! $n"; done
+} | tee "$log"
+cd "$dir" || die "cannot cd $dir"
+
+# ---------------------------------------------------------------- 4. install + run
+run() { echo "\$ $*" | tee -a "$log"; "$@" 2>&1 | tee -a "$log"; return "${PIPESTATUS[0]}"; }
+rc=0
+case "$fw" in
+  python)
+    # + the graph drivers: the lab provides Neo4j, Memgraph and ArangoDB (CI does not).
+    run uv sync --python 3.12 --extra test --extra neo4j --extra arango || die "uv sync failed (see $log)"
+    run uv pip install pytest-timeout firebird-driver || die "uv pip install failed (see $log)"
+    run uv run --no-sync pytest tests/ --timeout=180 --timeout-method=signal -rfE "$@" || rc=$?
+    summary="$(grep -E '^=+ .*(passed|failed|error|skipped|no tests ran).* in [0-9.]+s' "$log" | tail -1)" ;;
+  php)
+    run composer install --prefer-dist --no-progress --no-interaction || die "composer install failed (see $log)"
+    run vendor/bin/phpunit "$@" || rc=$?
+    summary="$(grep -E '^(OK \(|OK, but|Tests: [0-9]+|FAILURES!|ERRORS!)' "$log" | tail -2 | paste -sd' ' -)" ;;
+  ruby)
+    run bundle install || die "bundle install failed (see $log)"
+    run bundle exec rspec "$@" || rc=$?
+    summary="$(grep -E '^[0-9]+ examples?, ' "$log" | tail -1)" ;;
+  nodejs)
+    run npm ci --no-audit --no-fund || die "npm ci failed (see $log)"
+    run npm install --no-save --no-audit --no-fund node-firebird || die "npm install node-firebird failed (see $log)"
+    # run-all.ts takes no arguments: with args, run the named test files directly.
+    if [ $# -gt 0 ]; then
+      for f in "$@"; do run npx tsx "$f" || rc=$?; done
+    else
+      run npm test || rc=$?
+    fi
+    summary="$(grep -E 'Grand Total' "$log" | tail -1)" ;;
+esac
+
+echo
+echo "== SUMMARY $fw @ ${sha:0:9} ($ref): ${summary:-<no summary line found - read $log>}"
+echo "== exit $rc, log $log"
+exit "$rc"
