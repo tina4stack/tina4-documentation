@@ -11,6 +11,7 @@ developer box: on Windows natively, and on Linux through WSL.
 | `up` | `bash lab/up [service...]`: start, then wait until every service is healthy (healthy = databases created, replica set initiated, realm imported); exit 1 names any that is not |
 | `check` | `bash lab/check`: runtime checks a healthcheck cannot see (memcached clock vs the host), repaired and logged to `.state/check.log` |
 | `down` | `bash lab/down` stops the lab, keeping data; `--volumes` wipes it |
+| `ultipa` | `bash lab/ultipa start\|stop\|status`, in WSL: the Ultipa graph database (Community Edition) on 24131, a process rather than a container; see "Ultipa" below |
 | `lab-env.sh`, `lab-env.ps1` | source in the shell that runs a suite: the canonical `TINA4_TEST_*` set (ADR-0038), `TINA4_REQUIRE_SERVICES=1`, per-framework databases / cache indexes / memcached with `python\|php\|ruby\|nodejs`, and a throwaway `HOME` |
 | `wsl-test`, `wsl-test.ps1` | run a framework's full suite on Linux (WSL Ubuntu) against the lab, CI-style, and print the summary line |
 
@@ -71,12 +72,16 @@ What it does:
   pip-installed `tina4` console script is a different program, and the metrics
   and CLI-handoff tests fail on it.
 - **Installs and runs as CI does:**
-  - `uv sync --extra test --extra neo4j --extra arango` + `pytest tests/` (the graph
-    drivers because the lab runs the graph engines);
+  - `uv sync --extra test --extra neo4j --extra arango --extra ultipa` + `pytest tests/`
+    (the graph drivers because the lab runs the graph engines). Extra args replace
+    `tests/`, so `wsl-test python v3 tests/test_graph.py` runs only that file;
   - ext-interbase built from FirebirdSQL/php-firebird as CI builds it, but user-level
     (`~/tina4-test/php-ext`, loaded through `PHP_INI_SCAN_DIR`), then
     `composer install` + `phpunit`;
-  - `bundle install` (`BUNDLE_WITH=databases:mysql:odbc:firebird`) + `rspec`;
+  - ext-grpc (for the Ultipa driver) built from the PECL release, pinned by version and
+    sha256, user-level the same way; the first build takes about 10 minutes. Then
+    `composer require tina4stack/ultipa` in the throwaway clone (it is only a `suggest`);
+  - `bundle install` (`BUNDLE_WITH=databases:mysql:odbc:firebird:graph`) + `rspec`;
   - `npm ci` (+ `node-firebird --no-save`, as CI's Firebird job) + `npm test`. Extra
     args for nodejs are test files, each run with `npx tsx`.
 - **Logs and reports:** the log goes to `~/tina4-test/logs/`, and the last line
@@ -84,8 +89,8 @@ What it does:
   exit status is the suite's.
 
 Differences from CI, stated so a mismatch is not chased as a regression:
-- The lab provides Firebird, Neo4j, Memgraph, ArangoDB, Keycloak and NATS, which
-  CI's test job does not. Those tests RUN here and are excused skips in CI.
+- The lab provides Firebird, Neo4j, Memgraph, ArangoDB, Ultipa, Keycloak and NATS,
+  which CI's test job does not. Those tests RUN here and are excused skips in CI.
 - CI splits pytest into 4 groups and runs Firebird and the Mongo 8 replica set
   in separate jobs/steps; here it is one full run against Mongo 7.
 - Versions: PHP 8.4 here (CI's test job pins 8.2), Ruby 3.3.10 (CI runs 3.2 and 4.0),
@@ -129,3 +134,28 @@ sudo apt-get install -y libssl-dev libyaml-dev zlib1g-dev libffi-dev libreadline
 
 `bash lab/wsl-test <fw>` then reports exactly what, if anything, is still
 missing.
+
+## Ultipa (`lab/ultipa`)
+
+Ultipa publishes its Community Edition as one Linux binary, not an image, so the lab
+runs it as a process in WSL instead of in `compose.yaml`. WSL forwards `127.0.0.1`,
+so suites on the Windows side reach it on the same address.
+
+```bash
+# once, user-level (no sudo): the official installer checks Ultipa's published sha256
+curl -fsSL https://download.ultipa.com/gqldb/install.sh | ULTIPA_INSTALL_DIR="$HOME/.local/bin" sh
+
+bash lab/ultipa start      # from Windows: wsl -d Ubuntu -- bash lab/ultipa start
+```
+
+- **Where it lives:** `127.0.0.1:24131`, RBAC on, `admin` / the lab password in
+  `lab-env.sh`, data under `~/tina4-test/ultipa`. `stop` stops only the process
+  `start` launched (by its pid file).
+- **Edge ids:** Ultipa 6.3 creates a graph with edge ids off, and the Tina4 graph
+  layer returns an id for every edge, so `addEdge` / `add_edge` fails on a fresh
+  graph with "EDGE_ID is not enabled". `start` runs
+  `ALTER GRAPH default SET EDGE_ID ENABLED` (safe to repeat) through the
+  tina4-ultipa client, fetched by `uv`. An app on Ultipa needs the same step.
+- **Not in CI:** the Community Edition is for personal and non-commercial use, and
+  its notice forbids running it in any hosted environment. GitHub's runners are one,
+  so the Ultipa tests run in this lab only.

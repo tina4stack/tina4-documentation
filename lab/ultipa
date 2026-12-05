@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Code Infinity
+# SPDX-License-Identifier: MPL-2.0
+#
+# The lab's Ultipa graph database: Ultipa GQLDB Community Edition, run as a plain
+# process in WSL (or any Linux box), on 127.0.0.1:24131. It is not in compose.yaml:
+# Ultipa publishes the CE as a single binary, not an image.
+#
+#   bash lab/ultipa start     start it (if it is not running), wait for the port,
+#                             and enable edge ids on the test graph
+#   bash lab/ultipa stop      stop the process this script started (by its pid file)
+#   bash lab/ultipa status    say whether it is answering
+#
+# From Windows: wsl -d Ubuntu -- bash lab/ultipa start. WSL forwards 127.0.0.1, so
+# the Windows-side suites reach it on the same address.
+#
+# LICENCE. The Community Edition is for personal and non-commercial use, and its
+# notice forbids running it in any hosted environment. That is why it runs here on
+# a developer's machine and NOT in CI (GitHub's runners are a hosted environment).
+#
+# EDGE IDS. Ultipa 6.3 creates a graph with edge ids off. The Tina4 graph layer
+# returns an id for every edge, so addEdge / add_edge fails on a fresh graph with
+# "EDGE_ID is not enabled". `start` runs ALTER GRAPH default SET EDGE_ID ENABLED
+# (safe to repeat) through the tina4-ultipa client, fetched by uv, so this script
+# needs no framework checkout.
+#
+# Install (once, user-level, no sudo): the official installer checks the binary
+# against Ultipa's published sha256.
+#   curl -fsSL https://download.ultipa.com/gqldb/install.sh | ULTIPA_INSTALL_DIR="$HOME/.local/bin" sh
+#
+# Env: TINA4_WSL_ROOT (default ~/tina4-test) holds ultipa/data, ultipa.log, ultipa.pid.
+set -uo pipefail
+
+PORT=24131
+ADMIN_USER=admin
+ADMIN_PASS='Tina4-graph1'     # lab-only; the same value is in lab-env.sh / lab-env.ps1
+GRAPH=default
+
+die() { printf '\n!! lab/ultipa: %s\n' "$*" >&2; exit 2; }
+[ "$(uname -s)" = Linux ] || die "this runs on Linux (WSL Ubuntu). From Windows: wsl -d Ubuntu -- bash lab/ultipa ${1:-start}"
+
+for d in "$HOME/.local/bin" /usr/local/bin; do
+  case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac
+done
+ROOT="${TINA4_WSL_ROOT:-$HOME/tina4-test}"
+DIR="$ROOT/ultipa"
+PIDFILE="$DIR/ultipa.pid"
+LOG="$DIR/ultipa.log"
+
+answering() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
+our_pid() {
+  local pid
+  [ -s "$PIDFILE" ] || return 1
+  pid="$(cat "$PIDFILE")"
+  kill -0 "$pid" 2>/dev/null && echo "$pid"
+}
+
+enable_edge_ids() {
+  command -v uv >/dev/null 2>&1 \
+    || die "uv is needed to enable edge ids (curl -LsSf https://astral.sh/uv/install.sh | sh)"
+  (cd /tmp && uv run --quiet --no-project --with "tina4-ultipa>=0.2" python -I -c '
+import sys
+from tina4_ultipa import UltipaClient
+port, user, password, graph = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+client = UltipaClient(host="127.0.0.1", port=port, username=user, password=password,
+                      graph=graph, connect_timeout=10)
+client.connect()
+client.query(f"ALTER GRAPH {graph} SET EDGE_ID ENABLED", read_only=False)
+' "$PORT" "$ADMIN_USER" "$ADMIN_PASS" "$GRAPH") || die "could not enable edge ids on graph '$GRAPH' (see above)"
+  echo "OK  edge ids enabled on graph '$GRAPH'"
+}
+
+case "${1:-status}" in
+  start)
+    command -v ultipa-gqldb >/dev/null 2>&1 || die "ultipa-gqldb is not installed. Install it (user-level, no sudo):
+     curl -fsSL https://download.ultipa.com/gqldb/install.sh | ULTIPA_INSTALL_DIR=\"\$HOME/.local/bin\" sh"
+    if answering; then
+      echo "OK  Ultipa already answering on 127.0.0.1:$PORT"
+    else
+      mkdir -p "$DIR"
+      # setsid + nohup: the server outlives the shell that started it (a wsl.exe call).
+      setsid nohup ultipa-gqldb -db "$DIR/data" -address 127.0.0.1 -port "$PORT" \
+        -rbac -admin-user "$ADMIN_USER" -admin-pass "$ADMIN_PASS" >"$LOG" 2>&1 </dev/null &
+      echo $! >"$PIDFILE"
+      for _ in $(seq 1 30); do answering && break; sleep 1; done
+      answering || die "Ultipa did not open 127.0.0.1:$PORT within 30s. Last lines of $LOG:
+$(tail -5 "$LOG")"
+      echo "OK  Ultipa $(ultipa-gqldb --version 2>/dev/null | head -1 | awk '{print $2}') started on 127.0.0.1:$PORT (pid $(cat "$PIDFILE"), log $LOG)"
+    fi
+    enable_edge_ids ;;
+  stop)
+    if pid="$(our_pid)"; then
+      kill "$pid" && echo "OK  stopped Ultipa (pid $pid)"
+      for _ in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    elif answering; then
+      die "something answers on 127.0.0.1:$PORT but it was not started by this script ($PIDFILE); stop it yourself"
+    else
+      echo "--  Ultipa is not running"
+    fi ;;
+  status)
+    if answering; then echo "OK  Ultipa answering on 127.0.0.1:$PORT"; else echo "--  Ultipa is not answering on 127.0.0.1:$PORT (bash lab/ultipa start)"; exit 1; fi ;;
+  *) die "usage: bash lab/ultipa start|stop|status" ;;
+esac
