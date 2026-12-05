@@ -87,6 +87,10 @@ for _stream in (sys.stdout, sys.stderr):
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE_ROOT = REPO_ROOT.parent  # ../
+# The test lab (lab/lab-env.sh, lab-env.ps1, up, check) sets and reads its own
+# TINA4_LAB_* names and the TINA4_TEST_* coordinates. They are real, and the
+# contributor docs name them, so the env check counts lab/ as a source too.
+LAB_DIR = REPO_ROOT / "lab"
 
 # The Rust CLI repo — sibling to the docs repo. This is the SOURCE OF TRUTH
 # for the `tina4 <cmd>` grammar. We introspect a binary BUILT FROM THIS
@@ -557,38 +561,40 @@ def real_env_vars() -> tuple[set[str], list[str]]:
     notes (e.g. which sibling repos were skipped)."""
     notes: list[str] = []
     real: set[str] = set()
-    for label, rels in FRAMEWORK_SOURCES.items():
-        for rel in rels:
-            root = WORKSPACE_ROOT / rel
-            if not root.exists():
-                notes.append(yellow(f"⚠ skipping {label}: {rel} not found"))
-                continue
-            # ripgrep is fast and respects .gitignore — fall back to
-            # python walk if rg isn't installed.
-            if shutil.which("rg"):
-                out = subprocess.run(
-                    [
-                        "rg",
-                        "--only-matching",
-                        "--no-filename",
-                        r"TINA4_[A-Z][A-Z0-9_]+",
-                        str(root),
-                    ],
-                    capture_output=True, text=True, check=False,
-                ).stdout
-            else:
-                out = ""
-                for p in root.rglob("*"):
-                    if not p.is_file() or p.suffix in {".pyc", ".lock", ".log"}:
-                        continue
-                    if "/node_modules/" in str(p) or "/__pycache__/" in str(p):
-                        continue
-                    try:
-                        text = p.read_text(encoding="utf-8", errors="ignore")
-                    except OSError:
-                        continue
-                    out += "\n".join(re.findall(r"TINA4_[A-Z][A-Z0-9_]+", text)) + "\n"
-            real |= {ln.strip() for ln in out.splitlines() if ln.strip()}
+    sources = [(label, rel, WORKSPACE_ROOT / rel)
+               for label, rels in FRAMEWORK_SOURCES.items() for rel in rels]
+    if LAB_DIR.is_dir():
+        sources.append(("tina4-documentation", "lab", LAB_DIR))
+    for label, rel, root in sources:
+        if not root.exists():
+            notes.append(yellow(f"⚠ skipping {label}: {rel} not found"))
+            continue
+        # ripgrep is fast and respects .gitignore — fall back to
+        # python walk if rg isn't installed.
+        if shutil.which("rg"):
+            out = subprocess.run(
+                [
+                    "rg",
+                    "--only-matching",
+                    "--no-filename",
+                    r"TINA4_[A-Z][A-Z0-9_]+",
+                    str(root),
+                ],
+                capture_output=True, text=True, check=False,
+            ).stdout
+        else:
+            out = ""
+            for p in root.rglob("*"):
+                if not p.is_file() or p.suffix in {".pyc", ".lock", ".log"}:
+                    continue
+                if "/node_modules/" in str(p) or "/__pycache__/" in str(p):
+                    continue
+                try:
+                    text = p.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                out += "\n".join(re.findall(r"TINA4_[A-Z][A-Z0-9_]+", text)) + "\n"
+        real |= {ln.strip() for ln in out.splitlines() if ln.strip()}
     return real, notes
 
 
