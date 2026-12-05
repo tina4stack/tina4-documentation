@@ -161,7 +161,7 @@ Tina4 uses JWT tokens. Keys auto-generate in `.keys/`. GET routes are public. PO
 Tina4::Router.post("/login") do |request, response|
   token = Tina4::Auth.get_token({ user_id: 1, role: "admin" })
   response.json({ token: token })
-end
+end.no_auth
 
 # Secured GET route (chain .secure)
 Tina4::Router.get("/api/profile") do |request, response|
@@ -175,7 +175,9 @@ Tina4::Router.get("/api/account") do |request, response|
 end
 ```
 
-Guard a route by role or permission with the chainable `role` and `can`. Both read the verified `roles` and `permissions` claims from the signed token. A missing token returns 401, a valid token without the role or permission returns 403.
+Guard a route by role or permission with the chainable `role` and `can`. Both read the verified `roles` and `permissions` claims from the signed token. A missing token returns 401, a valid token without the role or permission returns 403. The guard holds even on a route also marked `.no_auth`.
+
+`TINA4_API_KEY` sent as `Authorization: Bearer <key>` opens secured routes with no user attached (`request.user` is `nil`), so a `role` or `can` route answers 403 to it. Tokens always expire: `TINA4_TOKEN_EXPIRES_IN` (then `TINA4_TOKEN_LIMIT`, then 60 minutes) sets the default lifetime, and a lifetime of 0 means that default.
 
 ```ruby
 Tina4::Router.get("/admin/stats") do |request, response|
