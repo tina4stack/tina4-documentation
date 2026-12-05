@@ -1,0 +1,528 @@
+# Copyright (c) 2026 Code Infinity
+# SPDX-License-Identifier: MPL-2.0
+#
+# The Tina4 test lab: every service the four framework suites need, in ONE
+# compose project, so a full suite can run green under TINA4_REQUIRE_SERVICES=1
+# on any developer box (Windows, macOS, Linux) - not only on the shared lab.
+#
+#   bash lab/up          start everything and wait until each service is healthy
+#   bash lab/down        stop it (volumes kept); `bash lab/down --volumes` wipes data
+#   . lab/lab-env.sh [python|php|ruby|nodejs]    (PowerShell: . lab\lab-env.ps1)
+#
+# PORTS live in one dedicated block, 127.0.0.1:24101-24130, so the lab never
+# fights another project for 5432 / 6379 / 27017 / 9100. Every port is bound to
+# loopback only: nothing here is reachable from the network. The suites find
+# every service through the canonical TINA4_TEST_* names (ADR-0038) that
+# lab-env.* exports, never through a default port. The one exception is the
+# TLS mail trio (4025/4465/4143/4993/4587/4825/4144): the suites fix those ports,
+# so they stay where mail-infra.sh in each repo puts them.
+#
+# IMAGES are copied from the four repos' .github/workflows/test.yml, so a suite
+# that passes here passes in CI. The graph engines, Keycloak and NATS are not in
+# CI; they are pinned here and in the lab only.
+#
+# NAMES: project, containers, volumes and network are all tina4-lab-*, so the lab
+# never mixes with another compose project on the same Docker host.
+#
+# HEALTH means "ready for the suites", not "process started": where a suite
+# needs a database or a replica set to exist, the healthcheck creates it
+# (idempotently) and only then reports healthy. `docker compose up --wait`
+# therefore returns only when every suite prerequisite is in place.
+
+name: tina4-lab
+
+x-common: &common
+  restart: unless-stopped
+  networks: [lab]
+
+services:
+  # ------------------------------------------------------------ relational
+  postgres:
+    <<: *common
+    image: postgres:16
+    container_name: tina4-lab-postgres
+    ports: ["127.0.0.1:24101:5432"]
+    environment:
+      POSTGRES_USER: tina4
+      POSTGRES_PASSWORD: tina4
+      POSTGRES_DB: tina4_py
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/10-tina4.sql:ro
+    healthcheck:
+      # Healthy only once the LAST database init.sql creates exists, so a suite
+      # never races the init script.
+      test: ["CMD-SHELL", "psql -U tina4 -d tina4_py -tAc \"SELECT 1 FROM pg_database WHERE datname='tina4_odbc'\" | grep -q 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  postgis:
+    <<: *common
+    image: postgis/postgis:16-3.4
+    container_name: tina4-lab-postgis
+    ports: ["127.0.0.1:24102:5432"]
+    environment:
+      POSTGRES_USER: tina4
+      POSTGRES_PASSWORD: tina4
+      POSTGRES_DB: tina4_gis
+    volumes: [postgis-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tina4 -d tina4_gis && psql -U tina4 -d tina4_gis -tAc 'SELECT 1' | grep -q 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  mysql:
+    <<: *common
+    image: mysql:8
+    container_name: tina4-lab-mysql
+    ports: ["127.0.0.1:24103:3306"]
+    environment:
+      MYSQL_DATABASE: tina4_test
+      MYSQL_USER: tina4
+      MYSQL_PASSWORD: tina4
+      MYSQL_ROOT_PASSWORD: tina4
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/10-tina4.sql:ro
+    healthcheck:
+      # mysqladmin ping answers during the entrypoint's temporary server too, so
+      # also require the last database init.sql creates.
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -utina4 -ptina4 -e 'USE tina4_test_node' >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 5s
+      retries: 80
+
+  mssql:
+    <<: *common
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: tina4-lab-mssql
+    ports: ["127.0.0.1:24104:1433"]
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "TinaSQL123!Secure"
+      MSSQL_PID: Developer
+    volumes: [mssql-data:/var/opt/mssql]
+    healthcheck:
+      # MSSQL ships with no user database; CI creates tina4_test once it accepts
+      # connections. The per-framework databases let four suites run at once.
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'TinaSQL123!Secure' -C -b -Q \"IF DB_ID('tina4_test') IS NULL CREATE DATABASE tina4_test; IF DB_ID('tina4_test_py') IS NULL CREATE DATABASE tina4_test_py; IF DB_ID('tina4_test_php') IS NULL CREATE DATABASE tina4_test_php; IF DB_ID('tina4_test_rb') IS NULL CREATE DATABASE tina4_test_rb; IF DB_ID('tina4_test_node') IS NULL CREATE DATABASE tina4_test_node; SELECT 1\""]
+      interval: 5s
+      timeout: 15s
+      retries: 60
+      start_period: 10s
+
+  firebird:
+    <<: *common
+    image: firebirdsql/firebird:5.0.2
+    container_name: tina4-lab-firebird
+    ports: ["127.0.0.1:24105:3050"]
+    environment:
+      FIREBIRD_ROOT_PASSWORD: masterkey
+      FIREBIRD_USER: tina4
+      FIREBIRD_PASSWORD: tina4
+      FIREBIRD_DATABASE: test.fdb
+      # Enabled (not Required, not Disabled): the one value all four clients
+      # accept. Disabled breaks node-firebird ("Unavailable database").
+      FIREBIRD_CONF_WireCrypt: Enabled
+    volumes: [firebird-data:/var/lib/firebird/data]
+    healthcheck:
+      # CI's test.fdb plus one database per framework, so four suites can run
+      # their DDL at once without dropping each other's tables.
+      test:
+        - CMD-SHELL
+        - >-
+          for db in tina4_py tina4_php tina4_rb tina4_node; do
+          f=/var/lib/firebird/data/$$db.fdb;
+          [ -f $$f ] || echo "CREATE DATABASE 'localhost:$$f' USER 'SYSDBA' PASSWORD 'masterkey';" | /opt/firebird/bin/isql -q || exit 1;
+          done;
+          echo 'SELECT 1 FROM RDB$$DATABASE;' | /opt/firebird/bin/isql -q -user SYSDBA -password masterkey localhost:/var/lib/firebird/data/test.fdb | grep -q 1
+      interval: 5s
+      timeout: 20s
+      retries: 40
+
+  # ------------------------------------------------------------ cache / kv
+  redis:
+    <<: *common
+    image: redis:7
+    container_name: tina4-lab-redis
+    ports: ["127.0.0.1:24106:6379"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 3s, timeout: 3s, retries: 30}
+
+  redis-auth:
+    <<: *common
+    image: redis:7
+    container_name: tina4-lab-redis-auth
+    command: ["redis-server", "--requirepass", "s3cret"]
+    ports: ["127.0.0.1:24107:6379"]
+    healthcheck: {test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "s3cret", "ping"], interval: 3s, timeout: 3s, retries: 30}
+
+  valkey:
+    <<: *common
+    image: valkey/valkey:8
+    container_name: tina4-lab-valkey
+    ports: ["127.0.0.1:24108:6379"]
+    healthcheck: {test: ["CMD", "valkey-cli", "ping"], interval: 3s, timeout: 3s, retries: 30}
+
+  # memcached has no namespaces and a flush empties the whole server, so each
+  # framework gets its OWN instance (lab-env.* maps them): four suites running at
+  # once would otherwise wipe each other's keys. 24109 is CI's shared one, used
+  # when lab-env.* is sourced without a framework.
+  memcached: &memcached
+    <<: *common
+    image: memcached:1.6
+    container_name: tina4-lab-memcached
+    ports: ["127.0.0.1:24109:11211"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/11211 && printf \"version\\r\\n\" >&3 && head -c 7 <&3 | grep -q VERSION'"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  memcached-py:
+    <<: *memcached
+    container_name: tina4-lab-memcached-py
+    ports: ["127.0.0.1:24127:11211"]
+
+  memcached-php:
+    <<: *memcached
+    container_name: tina4-lab-memcached-php
+    ports: ["127.0.0.1:24128:11211"]
+
+  memcached-rb:
+    <<: *memcached
+    container_name: tina4-lab-memcached-rb
+    ports: ["127.0.0.1:24129:11211"]
+
+  memcached-node:
+    <<: *memcached
+    container_name: tina4-lab-memcached-node
+    ports: ["127.0.0.1:24130:11211"]
+
+  # ------------------------------------------------------------ documents
+  mongo:
+    <<: *common
+    image: mongo:7
+    container_name: tina4-lab-mongo
+    ports: ["127.0.0.1:24110:27017"]
+    # The image's soft nofile is 1024. Under four suites mongod hit it on the lab
+    # and kept its port open while refusing every connection.
+    ulimits: {nofile: {soft: 64000, hard: 64000}}
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # CI's second Mongo pass: MongoDB 8 as a single-member replica set
+  # (transactions, change streams). mongod listens on 24111 INSIDE the container
+  # too: a replica-set member must find its own host:port in the config, so the
+  # published port and the advertised one have to be the same number.
+  mongo8-rs:
+    <<: *common
+    image: mongo:8.0
+    container_name: tina4-lab-mongo8-rs
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--port", "24111"]
+    environment:
+      GLIBC_TUNABLES: glibc.pthread.rseq=1
+    ports: ["127.0.0.1:24111:24111"]
+    ulimits: {nofile: {soft: 64000, hard: 64000}}
+    volumes: [mongo8-data:/data/db]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --port 24111 --quiet --eval
+          "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: '127.0.0.1:24111'}]}) };
+          db.hello().isWritablePrimary" | grep -q true
+      interval: 5s
+      timeout: 15s
+      retries: 40
+
+  # ------------------------------------------------------------ brokers
+  rabbitmq:
+    <<: *common
+    image: rabbitmq:3-management
+    container_name: tina4-lab-rabbitmq
+    ports: ["127.0.0.1:24112:5672", "127.0.0.1:24113:15672"]
+    ulimits: {nofile: {soft: 64000, hard: 64000}}
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    healthcheck: {test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 10s, timeout: 10s, retries: 30}
+
+  # Two listeners. HOST clients use EXTERNAL on 24114, advertised as
+  # 127.0.0.1:24114 - an IP, NOT "localhost". Every client reconnects to the
+  # advertised address after bootstrap, and on Windows "localhost" resolves to ::1
+  # first; the port is published on 127.0.0.1 only, so each connect waited about 2s
+  # for the IPv6 refusal before falling back (measured 2026-12-05: 2.02-2.07s via
+  # localhost against 0.002s via 127.0.0.1), which broke the Kafka deadline tests.
+  # PLAINTEXT on 9092 stays for `docker exec tina4-lab-kafka kafka-topics.sh
+  # --bootstrap-server localhost:9092`, which the PHP and Node suites run INSIDE
+  # the container to create topics (inside, localhost is the broker itself).
+  kafka:
+    <<: *common
+    image: apache/kafka:3.7.0
+    container_name: tina4-lab-kafka
+    ports: ["127.0.0.1:24114:24114"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:24114,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,EXTERNAL://127.0.0.1:24114
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes: [kafka-data:/var/lib/kafka/data]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 20s
+      retries: 40
+
+  nats:
+    <<: *common
+    image: nats:2.10-alpine
+    container_name: tina4-lab-nats
+    command: ["-js", "-m", "8222"]
+    ports: ["127.0.0.1:24126:4222"]
+    healthcheck: {test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:8222/healthz"], interval: 3s, timeout: 3s, retries: 30}
+
+  # ------------------------------------------------------------ MQTT
+  # certs-init writes the throwaway CA + server cert (SAN localhost, 127.0.0.1)
+  # that Mosquitto TLS and the TLS mail servers present, into lab/.state/certs,
+  # where the suites read the CA through TINA4_TEST_MQTT_CA_FILE and
+  # TINA4_TEST_MAIL_TLS_CA_FILE. Same recipe as tests/mqtt-infra.sh and
+  # tests/mail-infra.sh in each repo. Idempotent: keeps existing certs.
+  certs-init:
+    image: alpine:3.20
+    container_name: tina4-lab-certs-init
+    networks: [lab]
+    volumes:
+      - ./certs/make-certs.sh:/make-certs.sh:ro
+      - ${TINA4_LAB_STATE:-./.state}/certs:/certs
+    command: ["sh", "/make-certs.sh", "/certs"]
+
+  mosquitto:
+    <<: *common
+    image: eclipse-mosquitto:2
+    container_name: tina4-lab-mosquitto
+    depends_on: {certs-init: {condition: service_completed_successfully}}
+    # The password file is hashed and chowned at start, inside the container, so
+    # it is always 0600 mosquitto:mosquitto (mosquitto 2.x warns, and later
+    # versions refuse, anything looser) whatever the host filesystem allows.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        printf 'tina4:testpass\n' > /mosquitto/data/passwd &&
+        mosquitto_passwd -U /mosquitto/data/passwd &&
+        chown 1883:1883 /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd &&
+        exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
+    ports: ["127.0.0.1:24118:1883", "127.0.0.1:24119:1884", "127.0.0.1:24120:8883"]
+    ulimits: {nofile: {soft: 64000, hard: 64000}}
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ${TINA4_LAB_STATE:-./.state}/certs:/mosquitto/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -p 1883 -t '$$SYS/broker/version' -C 1 -W 5 >/dev/null"]
+      interval: 3s
+      timeout: 8s
+      retries: 30
+
+  # EMQX refuses a SUBSCRIBE at subscribe time (SUBACK 0x80); Mosquitto cannot.
+  emqx:
+    <<: *common
+    image: emqx/emqx:5.8
+    container_name: tina4-lab-emqx
+    ports: ["127.0.0.1:24121:1883"]
+    ulimits: {nofile: {soft: 64000, hard: 64000}}
+    healthcheck: {test: ["CMD", "emqx", "ctl", "status"], interval: 5s, timeout: 10s, retries: 40}
+
+  # ------------------------------------------------------------ mail
+  # Plain GreenMail, auth disabled, for the Messenger round trips.
+  greenmail:
+    <<: *common
+    image: greenmail/standalone:2.1.3
+    container_name: tina4-lab-greenmail
+    ports: ["127.0.0.1:24116:3025", "127.0.0.1:24117:3143"]
+    environment:
+      GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3143 && head -c 3 <&3 | grep -q '[*] O'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # TLS + AUTH mail servers. The suites FIX these ports and the account
+  # (tina4 / mail-secret); only the host and the CA travel through env.
+  mail-greenmail:
+    <<: *common
+    image: greenmail/standalone:2.1.3
+    container_name: tina4-lab-mail-greenmail
+    depends_on: {certs-init: {condition: service_completed_successfully}}
+    ports:
+      - "127.0.0.1:4025:3025"
+      - "127.0.0.1:4465:3465"
+      - "127.0.0.1:4143:3143"
+      - "127.0.0.1:4993:3993"
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.users=tina4:mail-secret@tina4.test
+        -Dgreenmail.tls.keystore.file=/certs/greenmail.p12 -Dgreenmail.tls.keystore.password=changeit
+    volumes: ["${TINA4_LAB_STATE:-./.state}/certs:/certs:ro"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3025 && head -c 3 <&3 | grep -q 220"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  mail-mailpit:
+    <<: *common
+    image: axllent/mailpit:v1.27
+    container_name: tina4-lab-mail-mailpit
+    depends_on: {certs-init: {condition: service_completed_successfully}}
+    ports: ["127.0.0.1:4587:1025", "127.0.0.1:4825:8025"]
+    command:
+      - --smtp-tls-cert=/certs/server.crt
+      - --smtp-tls-key=/certs/server.key
+      - --smtp-require-starttls
+      - --smtp-auth-file=/certs/mailpit-auth
+    volumes: ["${TINA4_LAB_STATE:-./.state}/certs:/certs:ro"]
+    healthcheck: {test: ["CMD", "/mailpit", "readyz"], interval: 3s, timeout: 5s, retries: 40}
+
+  mail-dovecot:
+    <<: *common
+    image: dovecot/dovecot:2.3.21
+    platform: linux/amd64
+    container_name: tina4-lab-mail-dovecot
+    depends_on: {certs-init: {condition: service_completed_successfully}}
+    ports: ["127.0.0.1:4144:143"]
+    # The image's own config (static passdb: any user, password "pass"; ssl=yes)
+    # reads /etc/dovecot/cert.pem + key.pem; only the key pair is ours. The certs
+    # DIRECTORY is mounted and the pair copied in at start: a single-file bind
+    # mount of a file certs-init has not written yet makes Docker create a
+    # directory in its place, which then breaks certs-init.
+    entrypoint:
+      - /usr/bin/tini
+      - --
+      - sh
+      - -c
+      - cp /certs/server.crt /etc/dovecot/cert.pem && cp /certs/server.key /etc/dovecot/key.pem && exec /usr/sbin/dovecot -F
+    volumes: ["${TINA4_LAB_STATE:-./.state}/certs:/certs:ro"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/143 && head -c 3 <&3 | grep -q '[*] O'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # ------------------------------------------------------------ object store
+  # MinIO built from the SAME pinned commit as CI (MinIO no longer publishes
+  # images). The final image is FROM scratch, so it has no shell to probe
+  # itself with; lab/up probes /minio/health/live from the host.
+  minio:
+    <<: *common
+    build: {context: ./minio}
+    image: tina4-lab-minio:7aac2a2
+    container_name: tina4-lab-minio
+    ports: ["127.0.0.1:24115:9000"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes: [minio-data:/data]
+
+  # ------------------------------------------------------------ graph
+  neo4j:
+    <<: *common
+    image: neo4j:5.26-community
+    container_name: tina4-lab-neo4j
+    ports: ["127.0.0.1:24122:7687"]
+    environment:
+      NEO4J_AUTH: neo4j/tina4-graph
+      NEO4J_server_memory_heap_max__size: 1G
+    volumes: [neo4j-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p tina4-graph 'RETURN 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 15s
+      retries: 40
+
+  memgraph:
+    <<: *common
+    image: memgraph/memgraph:2.21.0
+    container_name: tina4-lab-memgraph
+    ports: ["127.0.0.1:24123:7687"]
+    volumes: [memgraph-data:/var/lib/memgraph]
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'RETURN 1;' | mgconsole >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+
+  arangodb:
+    <<: *common
+    image: arangodb:3.12
+    container_name: tina4-lab-arangodb
+    ports: ["127.0.0.1:24124:8529"]
+    environment:
+      ARANGO_ROOT_PASSWORD: tina4
+    volumes: [arangodb-data:/var/lib/arangodb3]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://root:tina4@127.0.0.1:8529/_api/version | grep -q version"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+
+  # ------------------------------------------------------------ OIDC
+  # Keycloak with the tina4-contract realm the SSO contract suites log in to
+  # (client tina4-app / tina4-secret, user andre / tina4-pass, roles admin +
+  # developer, group /engineering). Dev mode derives the issuer from the request
+  # host, so the issuer is exactly http://127.0.0.1:24125/realms/tina4-contract.
+  keycloak:
+    <<: *common
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: tina4-lab-keycloak
+    command: ["start-dev", "--import-realm"]
+    ports: ["127.0.0.1:24125:8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes: ["./keycloak/tina4-contract-realm.json:/opt/keycloak/data/import/tina4-contract-realm.json:ro"]
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /realms/tina4-contract/.well-known/openid-configuration HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n' >&3 &&
+          grep -q '"issuer"' <&3
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 20s
+
+networks:
+  lab:
+    name: tina4-lab
+
+volumes:
+  postgres-data: {name: tina4-lab-postgres-data}
+  postgis-data: {name: tina4-lab-postgis-data}
+  mysql-data: {name: tina4-lab-mysql-data}
+  mssql-data: {name: tina4-lab-mssql-data}
+  firebird-data: {name: tina4-lab-firebird-data}
+  mongo-data: {name: tina4-lab-mongo-data}
+  mongo8-data: {name: tina4-lab-mongo8-data}
+  rabbitmq-data: {name: tina4-lab-rabbitmq-data}
+  kafka-data: {name: tina4-lab-kafka-data}
+  minio-data: {name: tina4-lab-minio-data}
+  neo4j-data: {name: tina4-lab-neo4j-data}
+  memgraph-data: {name: tina4-lab-memgraph-data}
+  arangodb-data: {name: tina4-lab-arangodb-data}

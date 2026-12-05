@@ -6,3 +6,9 @@
 # the canonical install-skills.ps1 `binary`.
 docs/public/skills/** binary
 docs/public/install-skills.ps1 binary
+
+# The lab's scripts and configs are bind-mounted into Linux containers or run by
+# bash, which both choke on CRLF ("sh: 1: set: Illegal option -"), so they stay LF
+# on every checkout, Windows included.
+lab/** text eol=lf
+lab/**/*.ps1 text eol=crlf

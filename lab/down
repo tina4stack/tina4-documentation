@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Code Infinity
+# SPDX-License-Identifier: MPL-2.0
+#
+# Stop the tina4-lab services.
+#
+#   bash lab/down              stop and remove the containers; data volumes are kept
+#   bash lab/down --volumes    also delete the tina4-lab-* volumes (fresh databases
+#                              on the next `lab/up`) and the generated certificates
+#
+# Touches only the tina4-lab compose project: its own containers, its own
+# tina4-lab network, and (with --volumes) its own tina4-lab-* volumes.
+set -uo pipefail
+LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export TINA4_LAB_STATE="${TINA4_LAB_STATE:-$LAB/.state}"
+if [ "${1:-}" = "--volumes" ]; then
+  docker compose -f "$LAB/compose.yaml" down --volumes --remove-orphans
+  rm -rf "$TINA4_LAB_STATE/certs"
+else
+  docker compose -f "$LAB/compose.yaml" down --remove-orphans
+fi
