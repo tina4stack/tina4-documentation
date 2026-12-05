@@ -175,7 +175,7 @@ The "Ask about this error" button on the error overlay sends the full stack trac
 
 4. **Ask for tests** -- "Write tests for the Product API" -- the AI uses Tina4's inline testing framework
 
-5. **Ask for the gallery** -- "Deploy the auth gallery example" -- the AI clicks Try It and you have a working JWT demo
+5. **Start from a demo** -- "Fetch the auth demo from tina4-demos" -- the AI sparse-checks out [one folder](https://github.com/tina4stack/tina4-demos) and you have a working JWT demo to read and adapt
 
 6. **Review, do not rewrite** -- The AI's first attempt is usually 90% correct. Tweak the details instead of starting over.
 

@@ -56,7 +56,7 @@ import timing differs.
 
 There is little public API; the contract is behavioural. The uniform concept across all four: (1) a small
 always-loaded CORE (router, request, response, server, env/config, log, events, container); (2) DEV-ONLY
-subsystems (DevAdmin, MCP, error overlay, gallery, docs_search) that load only when `TINA4_DEBUG` is
+subsystems (DevAdmin, MCP, error overlay, docs_search; the gallery too until 3.13.171, ADR-0120) that load only when `TINA4_DEBUG` is
 truthy / not `--production`; (3) OPTIONAL subsystems that load on first reference. A referenced optional
 subsystem resolves transparently - the caller cannot tell it was lazy.
 

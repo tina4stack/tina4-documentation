@@ -1476,29 +1476,25 @@ tina4 doctor                    # Check environment, deps, connectivity
 
 ---
 
-### 9.5 Gallery
+### 9.5 Demos (formerly the Gallery)
 
-**What it does:** 7 interactive code examples showcasing framework features, each with a "Try It" deploy button for instant experimentation.
+**What it does:** Nothing inside the framework. Up to 3.13.170 each framework bundled 7 demos with a
+"Try It" deploy button; from 3.13.171 the frameworks ship no demo code (ADR-0120). The demos (`auth`,
+`database`, `error-overlay`, `orm`, `queue`, `rest-api`, `templates`) live in
+[tina4stack/tina4-demos](https://github.com/tina4stack/tina4-demos), one folder per framework, each a
+standalone app run with `tina4 serve`. The dev dashboard and the debug landing page show a short
+"Demos" section: links only, no download, no deploy, no network call. Each framework has
+`demos/README.md` with the download instructions.
 
-**Environment variables:**
-| Variable | Default | Description |
-|----------|---------|-------------|
-| _None_ | — | Part of documentation/onboarding |
+**Environment variables:** none.
 
-**API:**
-
-```
-# No runtime API — documentation feature
-# Examples: Hello World, ORM CRUD, Auth Flow, Template Rendering,
-#           Queue Worker, WebSocket Chat, GraphQL API
-```
-
-**Priority chain:** N/A.
+**API:** none. The tina4-demos `Demos` workflow installs each framework from its registry and
+smoke-checks every demo; it runs with the new version after each release (see Releasing).
 
 **Parity status:**
 | Python | PHP | Ruby | Node.js |
 |--------|-----|------|---------|
-| Done | Done | Done | Done |
+| Links only (3.13.171) | Links only (3.13.171) | Links only (3.13.171) | Links only (3.13.171) |
 
 ---
 

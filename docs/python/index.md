@@ -677,7 +677,7 @@ Automatic in debug mode. Shows syntax-highlighted stack trace with source contex
 
 ### Dev Admin <a href="#dev-admin" id="dev-admin"></a>
 
-Available at `/__dev` in debug mode. Includes route inspector, database tab, request capture, metrics bubble chart, gallery examples, dev mailbox.
+Available at `/__dev` in debug mode. Includes route inspector, database tab, request capture, metrics bubble chart, dev mailbox, and links to the [demos](https://github.com/tina4stack/tina4-demos).
 
 ### CLI Commands <a href="#cli" id="cli"></a>
 

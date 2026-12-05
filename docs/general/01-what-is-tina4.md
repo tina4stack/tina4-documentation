@@ -114,7 +114,7 @@ Tina4 keeps 141 numbered catalogue entries across Python, PHP, Ruby, Node.js, th
 - Rust-based unified CLI with scaffolding, migrations, and testing
 - Dev admin dashboard with 11 panels
 - Error overlay with source code and stack traces
-- Interactive gallery with 7 deployable examples
+- Seven runnable demos per framework in [tina4-demos](https://github.com/tina4stack/tina4-demos), kept out of the framework package
 - Live reload, AI tool integration
 
 Each language packages these capabilities in its native format. A dependency means an extra package the package manager installs; a language or runtime extension doesn't count. Python and PHP core declare no required third-party packages. Ruby declares runtime gems, while Node's root package installs optional provider packages by default. The biggest component, the Frond template engine, runs about 1,500 lines. Most features need fewer than 200.

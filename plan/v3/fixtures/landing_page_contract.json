@@ -7,7 +7,7 @@
     "was already the shipped behaviour; a prior-session audit doc had left",
     "production unverified and RECOMMENDED 'allow it in production', which",
     "would reopen a fingerprinting leak (the page exposes the framework",
-    "version, a /__dev admin link, and a gallery). That recommendation is",
+    "version, a /__dev admin link, and - until 3.13.170 - a gallery). That recommendation is",
     "REJECTED here - the 404-in-prod info-leak guard is now end-to-end-gated",
     "by a REAL GET / in all four (previously only Ruby and Node proved it",
     "end-to-end; Python and PHP asserted only the TINA4_DEBUG flag helper).",
@@ -61,16 +61,24 @@
     "The four suites carry the SAME case names in each language's own idiom",
     "(Python snake_case function, PHP testPascalCase method, Ruby it-",
     "description, Node assert label), which scripts/audit-contract-fixtures.py",
-    "normalises and matches."
+    "normalises and matches.",
+    "",
+    "VERSION 2 (2026-12-05, ADR-0120): from 3.13.171 the frameworks ship no",
+    "demo code. The landing page carries no gallery cards and no deploy",
+    "script; in debug it shows a short Demos section of links to",
+    "tina4stack/tina4-demos (no download, no deploy, no network call). The",
+    "production 404 carries no Demos section, as it carried no gallery. The",
+    "case names are unchanged; their rules below say what they now assert."
   ],
-  "version": 1,
+  "version": 2,
   "decided": "2026-08-13",
+  "amended": "2026-12-05 (ADR-0120, 3.13.171)",
   "feature": "46 - Default landing page",
   "invariants": [
     {
       "id": "landing-dev-mode-shows-banner",
       "adr": "LAND-DEC-01",
-      "rule": "With TINA4_DEBUG truthy and no user GET / route, a real GET / returns 200 and the body contains the branded banner (the framework's own title - Tina4Python/Tina4Php/Tina4Ruby/Tina4NodeJs).",
+      "rule": "With TINA4_DEBUG truthy and no user GET / route, a real GET / returns 200 and the body contains the branded banner (the framework's own title - Tina4Python/Tina4Php/Tina4Ruby/Tina4NodeJs). From 3.13.171 (ADR-0120) the body also carries a Demos section linking to tina4stack/tina4-demos, and no gallery: no gallery cards, no 'Try it' deploy control, no /__dev/api/gallery call.",
       "why": "The whole point of the feature: a fresh app shows a branded welcome page in dev so a developer sees the framework is running.",
       "suites": {
         "python": "tests/test_landing_page_contract.py",
@@ -85,7 +93,7 @@
     {
       "id": "landing-prod-404-no-leak",
       "adr": "LAND-DEC-01",
-      "rule": "With TINA4_DEBUG falsy, a real GET / returns 404, and the body carries NONE of: the branded banner, the framework version string, a /__dev link, or the gallery section - in all four. This is the SECURITY case (LAND-PROD-DECIDED): the page would otherwise fingerprint the framework version and expose a dev-admin link to a production caller. REJECTS the prior-session doc's 'allow it in production' recommendation, which would reopen exactly this leak.",
+      "rule": "With TINA4_DEBUG falsy, a real GET / returns 404, and the body carries NONE of: the branded banner, the framework version string, a /__dev link, or the Demos section (the gallery section until 3.13.170; ADR-0120) - in all four. This is the SECURITY case (LAND-PROD-DECIDED): the page would otherwise fingerprint the framework version and expose a dev-admin link to a production caller. REJECTS the prior-session doc's 'allow it in production' recommendation, which would reopen exactly this leak.",
       "why": "LAND-PROD-DECIDED / LAND-TEST-PARITY: production behaviour was previously end-to-end-gated in only Ruby and Node (Python and PHP asserted the TINA4_DEBUG flag helper only, never the actual / response) - a regression here would have shipped silently in two of four languages.",
       "suites": {
         "python": "tests/test_landing_page_contract.py",
