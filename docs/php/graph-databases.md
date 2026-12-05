@@ -127,6 +127,14 @@ $edge->toId;         // $bob->id
 $edge->properties;   // ["since" => 2020]
 ```
 
+**Ultipa: switch edge ids on first.** Ultipa 6.3 creates a graph with edge ids off, and `addEdge()` returns the new edge's id, so on a fresh graph it fails with `EDGE_ID is not enabled on graph`. Run this once per graph, as a user allowed to alter it:
+
+```sql
+ALTER GRAPH mygraph SET EDGE_ID ENABLED
+```
+
+Tina4 never changes a graph's settings for you. The statement is safe to repeat, so it can live in your setup script.
+
 ---
 
 ## 6. Neighbours and Traversal

@@ -133,6 +133,8 @@ $vars = [ordered]@{
     TINA4_TEST_NEO4J_URL          = 'neo4j://neo4j:tina4-graph@127.0.0.1:24122'
     TINA4_TEST_MEMGRAPH_URL       = 'memgraph://127.0.0.1:24123'
     TINA4_TEST_ARANGO_URL         = 'arango://root:tina4@127.0.0.1:24124'
+    # Ultipa CE runs in WSL (wsl -d Ubuntu -- bash lab/ultipa start), reached through 127.0.0.1
+    TINA4_TEST_ULTIPA_URL         = 'ultipa://admin:Tina4-graph1@127.0.0.1:24131/default'
 
     TINA4_TEST_OIDC_ISSUER        = 'http://127.0.0.1:24125/realms/tina4-contract'
 }
