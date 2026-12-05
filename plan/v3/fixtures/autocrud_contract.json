@@ -164,6 +164,27 @@
       "cases": [
         "list_is_the_seven_key_envelope"
       ]
+    },
+    {
+      "id": "autocrud-secure-reads-is-opt-in",
+      "adr": "ADR-0094 (decision 7 amendment 2026-12-05, owner decision)",
+      "rule": "AutoCrud register and discover take secure_reads (Python, Ruby) / secureReads (PHP, Node; Node in the options object, also accepted by generateCrudRoutes). When true, GET {prefix}/{table} and GET {prefix}/{table}/{id} require a token as a secure route does: an anonymous read is 401, a read with a valid token is 200 with the rows, and the route list and Swagger mark both routes secured (the bearer requirement plus a 401 response). The default is false: reads are public and nothing else changes; writes stay secure by default.",
+      "why": "MEASURED 2026-12-05 on v3: the read routes were public in all four with no option to protect them (register had no read option; a tokenless GET of the list and of one row returned 200 with the data).",
+      "suites": {
+        "python": "tests/test_autocrud_secure_reads.py",
+        "php": "tests/AutoCrudSecureReadsTest.php",
+        "ruby": "spec/autocrud_secure_reads_spec.rb",
+        "nodejs": "test/autoCrudSecureReads.test.ts"
+      },
+      "cases": [
+        "autocrud_secure_reads_refuses_an_anonymous_list",
+        "autocrud_secure_reads_refuses_an_anonymous_get_by_id",
+        "autocrud_secure_reads_serves_an_authorised_read",
+        "autocrud_secure_reads_shows_in_route_lists_and_swagger",
+        "autocrud_reads_stay_public_by_default",
+        "autocrud_discover_honours_secure_reads"
+      ],
+      "status": "PROVEN in all four 2026-12-05: tina4-python#400, tina4-php#458, tina4-ruby#229 and tina4-nodejs#272 merged into v3 (python 05803624, php 6f4d67a8, ruby ae8c4c9, nodejs e69e3661), CI green with every case run. Real SQLite, real models (one discovered from disk), real tokens, real dispatch and the real Swagger generator, no test doubles. Mutation-proved in all four (list or get-by-id ignoring the flag, register or discover dropping it, reads secured without the flag; each turned the suite red)."
     }
   ]
 }

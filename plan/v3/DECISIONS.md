@@ -40,7 +40,7 @@ Conventions:
 | ADR-0017 | [Graceful shutdown - drain in-flight requests, bounded, exit 0](decisions/ADR-0017.md) (clauses superseded by ADR-0047) | Accepted |
 | ADR-0018 | [CORS denies by default, and never pairs the wildcard with credentials](decisions/ADR-0018.md) (enforcement clauses superseded by ADR-0048) | Accepted |
 | ADR-0019 | [The rate limiter keys on the socket peer, and middleware never opens a gate](decisions/ADR-0019.md) (clauses superseded by ADR-0049 and ADR-0050) | Accepted |
-| ADR-0020 | [The shared response cache obeys RFC 9111 on Authorization and Vary](decisions/ADR-0020.md) | Accepted |
+| ADR-0020 | [The shared response cache obeys RFC 9111 on Authorization and Vary](decisions/ADR-0020.md) (rule 1 amended 2026-12-05, owner decision: a stored response to a request with credentials is keyed by a SHA-256 hash of them and served to those credentials only; anonymous responses unchanged; fixture `cache_contract.json`) | Accepted |
 | ADR-0021 | [A session id is opaque, and an unverified credential is not an auth result](decisions/ADR-0021.md) (correction note 2026-12-04: PHP's own default is `session.use_strict_mode=0`, and the framework sets strict mode itself for the native session; decision 6 unchanged; the API-key item it left open is decided by ADR-0115) | Accepted |
 | ADR-0022 | [The queue promises at-least-once, and each backend keeps that promise the way its protocol allows](decisions/ADR-0022.md) | Accepted |
 | ADR-0023 | [The queue ack surface is job-centric, and a dead letter is a QUEUE](decisions/ADR-0023.md) | Accepted |
@@ -112,6 +112,7 @@ Conventions:
 | ADR-0091 | [tina4-go templating - port Frond, do not wrap html/template](decisions/ADR-0091.md) (Go-port scoping; the template output + filter contract must match; ADR-0005) | Accepted |
 | ADR-0092 | [tina4-go CLI support - `tina4 init go` scaffold and a tree-sitter-go grammar for `tina4 metrics`, gated by parse health](decisions/ADR-0092.md) (Go-port scoping; the Pascal-declined precedent; ADR-0002) | Accepted |
 | ADR-0093 | [WebMCP lets a running Tina4 app hand an agent its own actions as tools](decisions/ADR-0093.md) (fixture `webmcp_contract.json` owed; `webmcp.tool()` over a `navigator.modelContext` conformance layer, in-page for tina4-js SPA pages and a Frond backend bridge for SSR, tiered read/write consent, opt-in `tina4js/webmcp` module; distinct from the `/__dev/mcp` dev surface) | Accepted |
+| ADR-0094 | [`Crud.to_crud` is a frontend over AutoCrud, rendered from overridable Frond templates](decisions/ADR-0094.md) (decision 7 amended 2026-12-05, owner decision: opt-in `secure_reads`/`secureReads` on `register`/`discover` makes the list and get-by-id routes require a token and shows them secured in route lists and Swagger; default stays public; fixture `autocrud_contract.json`) | Accepted |
 | ADR-0095 | [Startup auto-migration holds a cross-process lock, so concurrent boots apply each migration exactly once](decisions/ADR-0095.md) (tina4-php#277; per-engine advisory lock + OS file-lock fallback held for the whole run; proven by a real multi-process test per framework, not a static fixture; cross-HOST file-lock engines still want TINA4_AUTO_MIGRATE=false) | Accepted |
 | ADR-0096 | [The dev-admin peer gate exempts the static toolbar assets, gains a raw-peer opt-in, and never injects a toolbar it would refuse](decisions/ADR-0096.md) (tina4-php#279; TINA4_DEV_ALLOWED_PEERS raw-peer IP/CIDR allow-list, toolbar.css/.js ungated, no inject for a refused viewer; refines ADR-0078/0082 without relaxing the gate) | Accepted |
 | ADR-0097 | [Zero dependency governs WASM adoption — browser-side yes, a backend runtime no by default, the parity engine behind a spike](decisions/ADR-0097.md) (COOP shipped + a TINA4_COEP opt-in for crossOriginIsolated; the Rust client may target wasm32 for its pure analysers; a WASM-as-single-impl parity engine breaks zero-dep in py/php/ruby, so it is a go/no-go spike, not a commitment; plan at WASM-PLAN.md) | Proposed |
@@ -179,3 +180,10 @@ earlier files carry an inline note at the changed clause.
 | ADR-0118 | the scope of session_contract `zero-dependency-fallback-in-every-framework` for Mongo: the zero-dependency client covers a server without credentials; with credentials the official driver is required, in all four | the zero-dependency default and its parity across the four |
 | ADR-0119 (Proposed) | would replace session binding for anonymous form tokens (CSRF-DEC-02) with a signed CSRF cookie | session binding when a session exists; form token purpose (ADR-0079 s1) |
 | ADR-0079 note 2026-12-05 | adds bounds and parsing rules for the stored iteration count, JSON bodies with lone surrogates, and numeric time-claim comparison | every ADR-0079 and ADR-0021 s4/s5 rule |
+
+### 3.13.171 owner decisions (2026-12-05)
+
+| Amendment | Changes | Predecessor keeps |
+| --- | --- | --- |
+| ADR-0020 rule 1 amendment 2026-12-05 | a stored response to a request with credentials (Authorization, or a session holding `_tina4_sso`/`token`) is keyed by a SHA-256 hash of them and served to the same credentials only | the storage condition (`public`/`s-maxage`/`must-revalidate`), rule 2, and every rule for anonymous responses, including serving them to a caller with a token |
+| ADR-0094 decision 7 amendment 2026-12-05 | adds the opt-in `secure_reads`/`secureReads` on AutoCrud `register`/`discover` | public reads by default; secure-by-default writes; `public` opens writes only |
