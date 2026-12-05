@@ -51,6 +51,8 @@ TINA4_SESSION_MONGO_PORT=27017
 TINA4_SESSION_MONGO_DB=tina4_sessions
 ```
 
+With no credentials, the store talks to MongoDB itself and needs no package. A server that needs a login is different: set `TINA4_SESSION_MONGO_USERNAME` and `TINA4_SESSION_MONGO_PASSWORD` (or put them in `TINA4_SESSION_MONGO_URI`), and install the official driver with `npm install mongodb`. Credentials only ever go through that driver. Without it (or with `TINA4_MONGO_FORCE_RAW` set) every session operation fails with an error that names the package, rather than connecting without a login. A reply from the server that refuses a command fails loudly too.
+
 ### Valkey Configuration
 
 ```bash
@@ -73,9 +75,13 @@ Stores sessions in the `tina4_session` table using your existing database connec
 TINA4_SESSION_TTL=3600  # 1 hour in seconds (default)
 ```
 
+The lifetime counts from the last request, not the first: every response for a stored session carries its cookie again with a fresh `Max-Age`, so an active visitor stays signed in. `TINA4_SESSION_TTL=0` means the session never expires, and its cookie goes out with no `Max-Age`, so the browser keeps it until it closes. A negative, decimal or text value (`-1`, `12.5`, `abc`) uses 3600 and logs one warning naming the setting.
+
 ### Session Cookie
 
 The session cookie is named `tina4_session`. It is `HttpOnly` and `SameSite=Lax` by default. Tina4 manages it -- you never need to set or read it yourself.
+
+The server sends an expired cookie only when your code calls `req.session.destroy()`. If the session store can't be read during a request (a Redis outage, say), Tina4 keeps the id the cookie carried but treats it as unconfirmed: for the rest of that request nothing is written under that id and no cookie goes out, so the visitor's session is still there once the store comes back.
 
 ---
 
@@ -168,6 +174,7 @@ import { Router } from "tina4-nodejs";
 
 Router.post("/login-form", async (req, res) => {
     // After validating credentials...
+    req.session.regenerate(); // a fresh id at sign-in (section 8)
     req.session.set("user_id", 42);
     req.session.set("user_name", "Alice");
     req.session.set("role", "admin");
@@ -480,6 +487,7 @@ async function rememberMeMiddleware(req, res, nextHandler) {
             );
 
             if (user) {
+                req.session.regenerate(); // signing in again: a fresh id
                 req.session.set("user_id", user.id);
                 req.session.set("user_name", user.name);
                 req.session.set("logged_in", true);
@@ -536,6 +544,8 @@ Router.post("/login-form", async (req, res) => {
 });
 ```
 
+Call `regenerate()` before you store who the user is. The session moves to a fresh id with its data, and the id the browser held before signing in no longer opens anything. Every sign-in route should do this.
+
 ### Destroy a Session
 
 To destroy a session entirely (not just clear its data):
@@ -547,6 +557,8 @@ Router.post("/logout", async (req, res) => {
 });
 ```
 
+`destroy()` removes the stored record and sends the browser an expired cookie. It's the only call that does: `clear()` empties the data but keeps the session.
+
 ### Secure Cookie Settings
 
 The session cookie (`tina4_session`) is `HttpOnly` and `SameSite=Lax` by default. For production, ensure HTTPS:
@@ -555,6 +567,12 @@ The session cookie (`tina4_session`) is `HttpOnly` and `SameSite=Lax` by default
 TINA4_SESSION_SECURE=true     # Only send over HTTPS
 TINA4_SESSION_HTTPONLY=true   # Not accessible via JavaScript (default)
 TINA4_SESSION_SAMESITE=Lax   # Prevent CSRF via cross-site requests (default)
+```
+
+Behind a proxy that terminates TLS, the Node process sees plain HTTP. List the proxy in `TINA4_TRUSTED_PROXIES` (or set `TINA4_SESSION_SECURE=true`). Tina4 believes `X-Forwarded-Proto` and `X-Forwarded-Host` only from a peer on that list, for the cookie's `Secure` flag, HSTS and the CORS same-origin check alike.
+
+```bash
+TINA4_TRUSTED_PROXIES=10.0.0.5,172.16.0.0/12
 ```
 
 `TINA4_SESSION_SAMESITE` controls cross-site cookie behavior:
@@ -570,11 +588,13 @@ TINA4_SESSION_SAMESITE=Lax   # Prevent CSRF via cross-site requests (default)
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TINA4_SESSION_BACKEND` | `file` | Storage backend: `file`, `redis`, `mongodb`, `valkey`, `database` |
-| `TINA4_SESSION_TTL` | `3600` | Session lifetime in seconds |
-| `TINA4_SESSION_REDIS_HOST` | `localhost` | Host for Redis/MongoDB/Valkey |
-| `TINA4_SESSION_REDIS_PORT` | `6379` | Port for Redis/MongoDB/Valkey |
-| `TINA4_SESSION_REDIS_PASSWORD` | (none) | Password for Redis/Valkey |
+| `TINA4_SESSION_TTL` | `3600` | Session lifetime in seconds, counted from the last request. `0` never expires (browser-session cookie); a bad value uses 3600 with a warning |
+| `TINA4_SESSION_REDIS_HOST` | `localhost` | Host for Redis |
+| `TINA4_SESSION_REDIS_PORT` | `6379` | Port for Redis |
+| `TINA4_SESSION_REDIS_PASSWORD` | (none) | Password for Redis |
+| `TINA4_SESSION_MONGO_USERNAME` / `TINA4_SESSION_MONGO_PASSWORD` | (none) | MongoDB login; needs `npm install mongodb` |
 | `TINA4_SESSION_SECURE` | `false` | Cookie sent only over HTTPS |
+| `TINA4_TRUSTED_PROXIES` | (none) | Proxies whose `X-Forwarded-Proto`/`X-Forwarded-Host` count for the `Secure` flag |
 | `TINA4_SESSION_HTTPONLY` | `true` | Cookie inaccessible to JavaScript |
 | `TINA4_SESSION_SAMESITE` | `Lax` | Cross-site cookie policy |
 

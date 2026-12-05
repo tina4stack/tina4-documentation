@@ -301,6 +301,10 @@ variable lives in one worker and is invisible to the other seven:
 - In-memory sessions. Point `TINA4_SESSION_BACKEND` at the database, Redis or
   Mongo.
 - Rate-limit counters held in a module-level object. Same answer: shared store.
+- Tina4's own rate limiter. It counts in each worker's memory, so with eight
+  workers a client can make roughly eight times `TINA4_RATE_LIMIT` requests a
+  window. That's a known limitation for now. The policy itself is read once,
+  before the workers fork, so a bad `TINA4_RATE_LIMIT` stops the primary.
 - WebSocket connections. A client is connected to ONE worker. Broadcasting from
   another worker will not reach it without a shared backplane.
 
@@ -511,6 +515,14 @@ server {
     }
 }
 ```
+
+Tina4 believes `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` only from a peer listed in `TINA4_TRUSTED_PROXIES`. With nginx on the same machine, list it:
+
+```bash
+TINA4_TRUSTED_PROXIES=127.0.0.1
+```
+
+Without that, the session cookie never gets its `Secure` flag from the forwarded scheme (set `TINA4_SESSION_SECURE=true` instead), HSTS and the CORS same-origin check see plain HTTP, and the rate limiter counts every client behind the proxy as one.
 
 ---
 

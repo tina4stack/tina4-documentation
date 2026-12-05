@@ -43,8 +43,9 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 |----------|---------|-------------|
 | `TINA4_SECRET` | _(empty)_ | JWT signing secret. Must be long, random, and unique per environment. **Never commit.** |
 | `TINA4_JWT_ALGORITHM` | `HS256` | JWT signing algorithm. Supports `HS256`, `HS384`, `HS512`. |
-| `TINA4_TOKEN_LIMIT` | `60` | JWT token lifetime in minutes. |
-| `TINA4_API_KEY` | _(empty)_ | Static API key used as a fallback to JWT. |
+| `TINA4_TOKEN_EXPIRES_IN` | `60` | Default token lifetime in minutes. Read first; wins when both are set. A value that isn't a positive whole number gives 60 with one warning. |
+| `TINA4_TOKEN_LIMIT` | `60` | Older name for the default token lifetime in minutes, read when `TINA4_TOKEN_EXPIRES_IN` is unset. |
+| `TINA4_API_KEY` | _(empty)_ | Static API key. Sent as `Authorization: Bearer <key>`, it opens secured routes with no user attached; `.role()`/`.can()` routes answer 403 to it. With `TINA4_CSRF` on, writes it authenticates skip the form-token check. |
 
 ---
 
@@ -99,7 +100,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` headers are believed. Empty means the direct peer is always treated as the client. |
+| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` / `X-Forwarded-Host` headers are believed. Empty means the direct peer is always treated as the client. These headers decide the session cookie's `Secure` flag, HSTS, the CORS same-origin check, the WSDL address and the rate limiter's client key, so list a TLS-terminating proxy here. |
 | `TINA4_ALLOW_PRIVATE_REQUESTS` | _(off)_ | Server-Side Request Forgery (SSRF) opt-out. Off by default, so outbound fetches to private, loopback and link-local addresses are refused. Set truthy only in a trusted internal deployment. |
 
 ---
@@ -108,8 +109,10 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | `100` | Maximum requests per window per IP. Set `0` to disable. |
-| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. |
+| `TINA4_RATE_LIMIT` | `100` | Maximum requests per window per IP. On by default in Node.js. `false`, `0`, `no` or `off` switches it off (logged once). Any other value that isn't a positive whole number stops the start with `RateLimitConfigError`. |
+| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. A value that isn't a positive whole number stops the start with `RateLimitConfigError`. |
+
+The policy is read once at startup, before cluster workers fork. Health and readiness probes are never counted. Counts are kept per process, so each cluster worker counts on its own.
 
 ---
 
@@ -117,12 +120,12 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_SESSION_BACKEND` | `file` | Storage backend. Options: `file`, `redis`, `valkey`, `mongo`, `database`. |
-| `TINA4_SESSION_NAME` | `tina4_session` | Session cookie name. |
-| `TINA4_SESSION_TTL` | `1800` | Session expiry in seconds (30 minutes). |
+| `TINA4_SESSION_BACKEND` | `file` | Storage backend. Options: `file`, `redis`, `valkey`, `mongodb`, `memcached`, `database`. |
+| `TINA4_SESSION_NAME` | `tina4_session` | Session cookie name. A name that isn't a valid HTTP token is ignored with one logged error, and `tina4_session` is used. |
+| `TINA4_SESSION_TTL` | `3600` | Session lifetime in seconds, counted from the last request (the cookie is re-sent on every response). `0` means never expires, with a browser-session cookie. A negative, decimal or text value uses 3600 with one warning. |
 | `TINA4_SESSION_SAMESITE` | `Lax` | SameSite cookie attribute. Options: `Strict`, `Lax`, `None`. |
 | `TINA4_SESSION_HTTPONLY` | `true` | Emit the `HttpOnly` flag on the session cookie. |
-| `TINA4_SESSION_SECURE` | `false` | Emit the `Secure` flag on the session cookie. Enable behind HTTPS. |
+| `TINA4_SESSION_SECURE` | `false` | Emit the `Secure` flag on the session cookie. Enable behind HTTPS, or list your TLS-terminating proxy in `TINA4_TRUSTED_PROXIES`. |
 | `TINA4_SESSION_PATH` | `data/sessions` | Filesystem path for the file backend. |
 
 ### Redis/Valkey session backend
@@ -148,9 +151,9 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 | `TINA4_SESSION_MONGO_URI` | _(none)_ | Full MongoDB connection string. Overrides host/port when set. |
 | `TINA4_SESSION_MONGO_HOST` | `127.0.0.1` | MongoDB host. |
 | `TINA4_SESSION_MONGO_PORT` | `27017` | MongoDB port. |
-| `TINA4_SESSION_MONGO_USERNAME` | _(none)_ | MongoDB username. |
+| `TINA4_SESSION_MONGO_USERNAME` | _(none)_ | MongoDB username. Credentials (here or in the URI) need the `mongodb` package; without it every operation fails with an error naming it. |
 | `TINA4_SESSION_MONGO_PASSWORD` | _(none)_ | MongoDB password. |
-| `TINA4_SESSION_MONGO_DB` | `tina4_sessions` | MongoDB database name. |
+| `TINA4_SESSION_MONGO_DB` | `tina4` | MongoDB database name. |
 | `TINA4_SESSION_MONGO_COLLECTION` | `sessions` | MongoDB collection name. |
 
 ### Memcached session backend
