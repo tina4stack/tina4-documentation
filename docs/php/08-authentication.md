@@ -40,7 +40,7 @@ Three parts separated by dots: header, payload, signature. The signature ensures
 Tokens expire after 60 minutes by default. Configure in `.env`:
 
 ```bash
-TINA4_TOKEN_LIMIT=60
+TINA4_TOKEN_EXPIRES_IN=60
 ```
 
 Value in **minutes** (default: 60):
@@ -51,6 +51,10 @@ Value in **minutes** (default: 60):
 | `60` | 1 hour (default) |
 | `1440` | 24 hours |
 | `10080` | 7 days |
+
+`TINA4_TOKEN_LIMIT` is the older name for the same setting and still works. When both are set, `TINA4_TOKEN_EXPIRES_IN` wins. A value that isn't a positive whole number (`abc`, `1.5`, `0`, `-5`) falls back to 60 minutes and logs one warning naming the setting.
+
+Pass a lifetime in minutes to override it for one token: `Auth::getToken($payload, null, 15)`. A lifetime of `0` means the configured default, and a negative lifetime does too (with one warning). Every token Tina4 mints carries an `exp` claim, including `Auth::refreshToken()` and Frond's form tokens, which follow the same rule.
 
 ### Validating a Token
 
@@ -274,6 +278,23 @@ curl http://localhost:7145/api/profile \
   -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 ```
 
+The scheme name is read in any case, so `bearer` and `BEARER` work too.
+
+The route gate looks for a token in three places, in order: the `Authorization: Bearer` header, a `formToken` field in the body, then the session's `token`. A credential that's presented and fails ends the search with `401`. An expired or badly signed Bearer token is refused even if the session holds a valid token or a live single sign-on (SSO) identity. The one exception is the body `formToken`: a form token from an old tab expires with its page, so a failed one there is skipped and the session gets its turn.
+
+When a valid auth token arrives in the body `formToken`, the response hands the same token back in a `FreshToken` header, so `frond.js` can send it as a Bearer token from then on. It's the token that was sent, with the expiry it arrived with. It isn't re-signed with a new lifetime. To give a client a longer-lived credential, call `Auth::refreshToken()` yourself.
+
+### The API Key
+
+Set `TINA4_API_KEY` and a machine client can send it as a Bearer token:
+
+```bash
+curl http://localhost:7145/api/reports \
+  -H "Authorization: Bearer $TINA4_API_KEY"
+```
+
+The key opens every secured route. It's read from the `Authorization: Bearer` header only, never from the body `formToken`, the session or the query string. It attaches no user, so `$request->user` stays `null`, and a route with a `role()` or `can()` guard answers `403` to it: those guards need an identity token to read claims from. The comparison runs in constant time on bytes, and a value that isn't the key is a `401`. With `TINA4_API_KEY` unset or blank, no Bearer value counts as the key.
+
 ---
 
 ## 6. Protecting Routes
@@ -478,6 +499,8 @@ Granted permissions may carry a wildcard on the dot boundary. A token granted `p
 
 A guarded route requires a token. No token or a bad one returns `401`. A valid token that lacks the role or permission returns `403` -- the caller is who they say, but they cannot do this. Pass both and the handler runs.
 
+The guard holds even on a route marked public. `->noAuth()->role("admin")` and `->role("admin")->noAuth()` behave the same: no token is `401`, the wrong role is `403`. The route list and the Swagger document show such a route as needing a token.
+
 Roles and permissions are separate claims. Tina4 reads them only from the signed token, so a forged `roles` header changes nothing. The core never turns a role into permissions: a role is not a permission. A legacy singular `role: "admin"` claim still works, and Tina4 reads it as `roles: ["admin"]`.
 
 Mint the token with the claims you want to check:
@@ -546,6 +569,8 @@ Router::post("/profile/update", function ($request, $response) {
 
 The middleware reads the token from `request->body["formToken"]` (or the `X-Form-Token` header), validates it with `Auth::validToken()`, and returns a `403 CSRF_INVALID` error if it is missing or invalid. The token is tied to the user's session. A malicious site cannot forge it.
 
+API clients don't carry form tokens, so two kinds of write skip the check: one with a valid identity token in `Authorization: Bearer`, and one authenticated by `TINA4_API_KEY` as a Bearer value. A wrong key earns nothing. The scheme is read in any case (`bearer`, `BEARER`), but a header with whitespace padding around the value doesn't skip the check.
+
 ### When to Use CSRF Tokens
 
 Use them for:
@@ -575,10 +600,9 @@ TINA4_SESSION_BACKEND=redis
 TINA4_SESSION_REDIS_HOST=localhost
 TINA4_SESSION_REDIS_PORT=6379
 
-# MongoDB
+# MongoDB (credentials need ext-mongodb and mongodb/mongodb)
 TINA4_SESSION_BACKEND=mongodb
-TINA4_SESSION_REDIS_HOST=localhost
-TINA4_SESSION_REDIS_PORT=27017
+TINA4_SESSION_MONGO_URI=mongodb://localhost:27017
 
 # Valkey
 TINA4_SESSION_BACKEND=valkey
@@ -597,7 +621,8 @@ Access session data through `$request->session`:
 use Tina4\Router;
 
 Router::post("/login-form", function ($request, $response) {
-    // After validating credentials...
+    // After validating credentials, give the signed-in session a new id
+    $request->session->regenerate();
     $request->session->set("user_id", 42);
     $request->session->set("user_name", "Alice");
     $request->session->set("logged_in", true);
@@ -616,16 +641,18 @@ Router::get("/dashboard", function ($request, $response) {
 });
 
 Router::post("/logout", function ($request, $response) {
-    $request->session->clear();
+    $request->session->destroy();
 
     return $response->redirect("/login");
 });
 ```
 
+`regenerate()` gives the session a new id before the user is stored, so the id the browser held before signing in doesn't open the signed-in session. `destroy()` removes the session and sends an expired cookie. That's the only call that does: `clear()` empties the data but keeps the session and its cookie.
+
 ### Session Options
 
 ```bash
-TINA4_SESSION_TTL=3600       # Expires after 1 hour of inactivity
+TINA4_SESSION_TTL=3600       # Expires after 1 hour of inactivity (0 = never expires)
 TINA4_SESSION_NAME=tina4_session  # Cookie name for the session ID
 ```
 
@@ -913,7 +940,7 @@ Router::put("/api/profile/password", function ($request, $response) {
 
 **Problem:** Tokens that worked yesterday return 401 today.
 
-**Cause:** Default lifetime is 60 minutes (`TINA4_TOKEN_LIMIT=60`). After that, the token is invalid.
+**Cause:** Default lifetime is 60 minutes (`TINA4_TOKEN_EXPIRES_IN=60`, or the older `TINA4_TOKEN_LIMIT`). After that, the token is invalid. A lifetime of `0` doesn't mean "never": it means the default.
 
 **Fix:** Issue a new token at login. For long-lived sessions, use refresh tokens: a short-lived access token (15 minutes) paired with a long-lived refresh token (7 days).
 

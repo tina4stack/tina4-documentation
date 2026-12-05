@@ -22,6 +22,17 @@ issuer and callback URLs require HTTPS; loopback HTTP remains available for deve
 When configured, Tina4 mounts `GET /auth/login`, `GET /auth/callback`, and
 `POST /auth/logout`. A route collision stops startup with an error.
 
+### When the provider is down
+
+Startup fails only when the configuration itself is wrong: a missing setting, a
+value over its ceiling, or a discovery document that doesn't match the issuer.
+A provider that can't be reached is not a configuration error. Tina4 logs one
+warning and the app serves. Ordinary routes never contact the provider, and
+`/health` stays green. The SSO routes fetch the discovery document when they are
+first used; until that works they answer `503` with the error code
+`SSO_PROVIDER_UNAVAILABLE`, and the fetch is retried at most once every 60
+seconds. Sign-out still ends the local session while the provider is down.
+
 ## Use the identity
 
 Secured routes use the same gate as local Tina4 authentication. The normalized
@@ -90,7 +101,29 @@ time; a token signed with a new key makes Tina4 fetch the key set again, at most
 once a minute. In both modes, UserInfo claims are merged only when their `sub`
 matches the verified token.
 
-State, nonce, code, and verifier are one-use. Logout always destroys the local Session first.
+`introspection` mode checks the ID token's claims too, the same way `jwks` mode
+does: `iss`, `aud` (and `azp`), `exp`, `iat`, `sub` and the nonce. The token's
+`sub` must match the subject the introspection endpoint returned, and an ID token
+that comes back from a refresh is checked the same way. In both modes `iat` is
+required: a token without a numeric `iat`, or one issued further in the future
+than the clock skew allows, is refused.
+
+The two timing settings have ceilings. `TINA4_SSO_CLOCK_SKEW` is at most 300
+seconds and `TINA4_SSO_JWKS_MAX_AGE` at most 86400. Both take plain ASCII digits
+only, so `+60`, `6e1` or `60.0` is refused. A value outside these rules, from the
+environment or the matching option, fails configuration with an error naming the
+setting.
+
+State, nonce, code, and verifier are one-use. A callback with the wrong `state`
+gets a 400 and leaves the sign-in in progress alone, so the real callback can
+still finish it.
+
+Sign-out always works. `POST /auth/logout` is public: it ends the local Session
+first, even when the provider's token has expired or there is no session at all,
+and then sends the browser to the provider's end-session endpoint, or straight
+back to the app when the provider has none or can't be reached. The provider is
+told to return to `TINA4_SSO_POST_LOGOUT_REDIRECT_URI`, which defaults to the
+local return path on the origin of `TINA4_SSO_REDIRECT_URI`.
 
 When configured, Swagger publishes the issuer discovery URL as an
 `openIdConnect` scheme.

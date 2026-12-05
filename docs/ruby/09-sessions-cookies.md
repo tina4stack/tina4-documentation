@@ -18,14 +18,18 @@ The flow looks like this:
 
 1. Browser sends first request (no session cookie)
 2. Tina4 generates session ID: `abc123def456`
-3. Tina4 sets cookie: `tina4_session=abc123def456`
-4. Tina4 creates empty session storage for `abc123def456`
+3. Your route stores a value, and Tina4 saves the session under `abc123def456`
+4. Tina4 sets cookie: `tina4_session=abc123def456`
 5. Browser sends second request with cookie `tina4_session=abc123def456`
 6. Tina4 loads session data for `abc123def456`
 7. Your route handler reads and writes `request.session`
 8. At the end of the request, Tina4 saves the updated session data
 
 The session data is stored server-side. The browser only has the session ID -- it never sees the actual data.
+
+The cookie goes out again on every response for a stored session, so its `Max-Age` restarts with each visit and an active user is never signed out one TTL after the first request. A session nobody has written to yet sends no cookie at all.
+
+If the store can't be read on a request (Redis is down, a file is locked), Tina4 keeps the cookie's id but marks the session unconfirmed. For the rest of that request nothing is written under that id and no cookie is sent, so a brief outage never swaps the visitor's session for an empty one.
 
 ---
 
@@ -157,11 +161,20 @@ That is the only change. Your code stays exactly the same. `request.session` wor
 
 ```bash
 TINA4_SESSION_BACKEND=mongodb
-TINA4_SESSION_REDIS_HOST=localhost
-TINA4_SESSION_REDIS_PORT=27017
+TINA4_SESSION_MONGO_URI=mongodb://localhost:27017
 TINA4_SESSION_MONGO_DB=myapp
 TINA4_SESSION_MONGO_COLLECTION=sessions
 ```
+
+Without credentials, Tina4 talks to MongoDB through its own built-in client and needs no gem. A reply the server refuses (`ok: 0`) fails loudly instead of passing as a save.
+
+A server that needs a login is different. Once the store has credentials, in the URI (`mongodb://user:pass@host:27017`) or in `TINA4_SESSION_MONGO_USERNAME` and `TINA4_SESSION_MONGO_PASSWORD`, it logs in through the official `mongo` gem only. Add it to your Gemfile:
+
+```ruby
+gem "mongo"
+```
+
+Without the gem, each session operation fails with an error that names it. The store never connects without logging in, and it never falls back to another backend.
 
 ---
 
@@ -397,6 +410,9 @@ Tina4::Router.post("/login") do |request, response|
     next response.json({ error: "Invalid email or password" }, 401)
   end
 
+  # A new session id before storing who signed in: the id the browser
+  # had before sign-in must not open the signed-in session.
+  request.session.regenerate
   request.session.set("user_id", user["id"])
   request.session.set("user_name", user["name"])
 
@@ -435,6 +451,8 @@ TINA4_SESSION_TTL=3600
 TINA4_SESSION_SAMESITE=Lax
 ```
 
+`TINA4_SESSION_TTL` is the session lifetime in seconds (default 3600). `0` means the session never expires: the stored record keeps no deadline, and the cookie carries no `Max-Age`, so the browser keeps it until it closes. A value that isn't a whole number of zero or more (`-1`, `abc`, `12.5`) uses 3600, and one warning names the setting.
+
 `TINA4_SESSION_SAMESITE` controls cross-site cookie behavior:
 
 | Value | Behavior |
@@ -445,7 +463,7 @@ TINA4_SESSION_SAMESITE=Lax
 
 ### Session Regeneration
 
-After a user logs in, regenerate the session ID to prevent session fixation attacks:
+When a user signs in, give the session a new ID before you store who they are. The ID the browser carried before sign-in must not open the signed-in session. `regenerate` keeps the data, moves it to a fresh ID, removes the old record and returns the new ID:
 
 ```ruby
 Tina4::Router.post("/login") do |request, response|
@@ -469,6 +487,18 @@ Tina4::Router.post("/logout") do |request, response|
   response.redirect("/login")
 end
 ```
+
+`destroy` removes the stored record and sends an expired cookie, so the browser drops it. That expired cookie goes out only when this request called `destroy`. `clear` empties the data but keeps the session and its cookie.
+
+### Behind a Proxy
+
+The cookie gets the `Secure` flag when `TINA4_SESSION_SECURE=true`, when `TINA4_SESSION_SAMESITE=None`, or when the request itself came over HTTPS. Behind a proxy that ends TLS, the request reaches Tina4 over plain HTTP. The proxy's `X-Forwarded-Proto` and `X-Forwarded-Host` headers count only when its address is listed in `TINA4_TRUSTED_PROXIES`:
+
+```bash
+TINA4_TRUSTED_PROXIES=10.0.0.5
+```
+
+If you can't list the proxy, set `TINA4_SESSION_SECURE=true` and the flag is always on.
 
 ---
 
@@ -669,7 +699,7 @@ end
 
 **Cause:** `TINA4_SESSION_SECURE=true` means the cookie is only sent over HTTPS.
 
-**Fix:** Ensure your reverse proxy sets `X-Forwarded-Proto: https`, or set `TINA4_SESSION_SECURE=false` for HTTP.
+**Fix:** Make sure your reverse proxy sets `X-Forwarded-Proto: https` and that its address is in `TINA4_TRUSTED_PROXIES` (a header from any other peer is ignored), or set `TINA4_SESSION_SECURE=false` for HTTP.
 
 ### 4. Flash Messages Show Twice
 
@@ -697,7 +727,7 @@ end
 
 ### 7. Session Fixation
 
-**Problem:** An attacker can hijack a user's session by setting a known session ID before the user logs in.
+**Problem:** A session ID the browser held before sign-in still opens the signed-in session.
 
 **Cause:** The session ID is not regenerated after login.
 

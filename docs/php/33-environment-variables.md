@@ -56,8 +56,9 @@ This chapter lists every variable the PHP framework reads, grouped by subsystem.
 |----------|---------|-------------|
 | `TINA4_SECRET` | _(empty)_ | JWT signing secret. Must be long, random, and unique per environment. **Never commit.** |
 | `TINA4_JWT_ALGORITHM` | `HS256` | JWT signing algorithm. Supports `HS256`, `HS384`, `HS512`. |
-| `TINA4_TOKEN_LIMIT` | `60` | JWT token lifetime in minutes. |
-| `TINA4_API_KEY` | _(empty)_ | Static API key used by `Auth::validateApiKey()` as a fallback to JWT. |
+| `TINA4_TOKEN_EXPIRES_IN` | `60` | Default JWT lifetime in minutes. Wins over `TINA4_TOKEN_LIMIT` when both are set. A value that isn't a positive whole number gives 60, with one warning. A lifetime argument of `0` (or less) also means this default. |
+| `TINA4_TOKEN_LIMIT` | `60` | Older name for `TINA4_TOKEN_EXPIRES_IN`, read when that one is unset. |
+| `TINA4_API_KEY` | _(empty)_ | Static API key. Sent as `Authorization: Bearer <key>` it opens secured routes with no user attached, so `role()`/`can()` routes answer 403, and CSRF doesn't apply. Read from the Bearer header only. Unset or blank means off. |
 
 ---
 
@@ -111,7 +112,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` headers are believed. Empty means the direct peer is always treated as the client. |
+| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` headers are believed. Empty means the direct peer is always treated as the client. Only a listed proxy's `X-Forwarded-Proto` sets the session cookies' `Secure` flag, HSTS and the CORS same-origin check, and the rate limiter tells clients apart only through a listed proxy. |
 | `TINA4_ALLOW_PRIVATE_REQUESTS` | _(off)_ | Server-Side Request Forgery (SSRF) opt-out. Off by default, so outbound fetches to private, loopback and link-local addresses are refused. Set truthy only in a trusted internal deployment. |
 
 ---
@@ -120,8 +121,8 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | `100` | Maximum requests per window per IP. Set `0` to disable. |
-| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. |
+| `TINA4_RATE_LIMIT` | _(unset: off)_ | Maximum requests per window per IP. Setting it switches the global limiter on. `false`, `0`, `no` or `off` switches every limiter off (logged once). Any other value that isn't a positive whole number throws `RateLimitConfigError`: the built-in server doesn't start, and under a web server every request answers 500. |
+| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. Must be a positive whole number, or the start fails the same way. |
 
 ---
 
@@ -131,11 +132,11 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 |----------|---------|-------------|
 | `TINA4_SESSION_BACKEND` | `file` | Storage backend. Options: `file`, `redis`, `valkey`, `mongo`, `database`. |
 | `TINA4_SESSION_HANDLER` | _(inherits `_BACKEND`)_ | Alternate handler class name. Overrides `TINA4_SESSION_BACKEND`. |
-| `TINA4_SESSION_NAME` | `tina4_session` | Cookie name written by the framework session manager. Distinct from `TINA4_PHP_SESSION_NAME`, which controls the native PHP session cookie. |
-| `TINA4_SESSION_TTL` | `3600` | Session expiry in seconds. |
+| `TINA4_SESSION_NAME` | `tina4_session` | Cookie name written by the framework session manager. Distinct from `TINA4_PHP_SESSION_NAME`, which controls the native PHP session cookie. A name that isn't a valid HTTP token is ignored with one logged error, and the cookie stays `tina4_session`. |
+| `TINA4_SESSION_TTL` | `3600` | Session expiry in seconds of inactivity. `0` never expires, and the cookie lasts for the browser session. A negative, decimal or text value uses 3600 with one warning. |
 | `TINA4_SESSION_SAMESITE` | `Lax` | SameSite cookie attribute. Options: `Strict`, `Lax`, `None`. |
 | `TINA4_SESSION_HTTPONLY` | `true` | Emit the `HttpOnly` attribute on the session cookie. Leave on unless JavaScript genuinely needs to read the cookie. |
-| `TINA4_SESSION_SECURE` | `false` | Emit the `Secure` attribute on the session cookie. Setting `TINA4_SESSION_SAMESITE=None` forces this to `true` regardless of the value here. |
+| `TINA4_SESSION_SECURE` | `false` | Emit the `Secure` attribute on the session cookie. Setting `TINA4_SESSION_SAMESITE=None` forces this to `true` regardless of the value here. Behind a TLS-terminating proxy, set it or list the proxy in `TINA4_TRUSTED_PROXIES`. |
 | `TINA4_SESSION_PATH` | `data/sessions` | Filesystem path for the file backend. |
 | `TINA4_PHP_SESSION_NAME` | `PHPSESSID` | Cookie name used by native PHP `$_SESSION` (separate from the framework session). |
 | `TINA4_PHP_SESSION_PATH` | _(system temp)_ | `session.save_path` for native PHP sessions. The framework configures it before `session_start()` so the SAPI and the built-in server share session storage. |
@@ -158,8 +159,13 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_SESSION_MONGO_URL` | `mongodb://localhost:27017` | MongoDB connection string. |
+| `TINA4_SESSION_MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string. `TINA4_SESSION_MONGO_URL` is accepted as a legacy alias. |
 | `TINA4_SESSION_MONGO_DB` | `tina4` | MongoDB database name. |
+| `TINA4_SESSION_MONGO_COLLECTION` | `sessions` | Collection that holds the sessions. |
+| `TINA4_SESSION_MONGO_USERNAME` | _(none)_ | Login user, for a server that requires one. |
+| `TINA4_SESSION_MONGO_PASSWORD` | _(none)_ | Login password. |
+
+With credentials set (here or in the URI), the store logs in through the official driver only: ext-mongodb and `composer require mongodb/mongodb`. Without them each session operation fails with an error naming both. With no credentials the built-in client needs nothing installed.
 
 ### Memcached session backend
 

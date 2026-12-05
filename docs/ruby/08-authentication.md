@@ -58,6 +58,14 @@ The `expires_in` value is in **minutes**. Common settings:
 | `1440` | 24 hours |
 | `10080` | 7 days |
 
+The default comes from `.env`. `TINA4_TOKEN_EXPIRES_IN` is read first, then the older name `TINA4_TOKEN_LIMIT`, then 60. When both are set, `TINA4_TOKEN_EXPIRES_IN` wins. A setting that isn't a positive whole number (`abc`, `1.5`, `0`, `-5`) gives 60 minutes and logs one warning; it never raises.
+
+```bash
+TINA4_TOKEN_EXPIRES_IN=15
+```
+
+`expires_in: 0` means the default, not "never". A negative value means the default too, and logs a warning that names it. Every token Tina4 mints carries an `exp` claim, and `refresh_token` and Frond form tokens follow the same rule. If an older release of your app minted tokens with a lifetime of 0 or less, those tokens have no `exp`: change `TINA4_SECRET` to retire them.
+
 ### Validating a Token
 
 ```ruby
@@ -268,6 +276,27 @@ curl http://localhost:7147/api/profile \
   -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 ```
 
+The scheme is matched in any case, so `bearer` and `BEARER` work too.
+
+### A credential that fails is a 401
+
+The gate looks for a token in the `Authorization: Bearer` header, then the body `formToken`, then the session. A credential the request presents is judged where it sits. If the Bearer token is expired or badly signed, the answer is 401, even when the session (or a live SSO session) would have let the request in. The one exception is the body `formToken`: a form token that has expired with its page falls through to the session, so a form submitted from an old tab still works while the user is signed in.
+
+### The API Key
+
+Set `TINA4_API_KEY` and a machine client can send it as the Bearer value:
+
+```bash
+curl http://localhost:7147/api/reports \
+  -H "Authorization: Bearer $TINA4_API_KEY"
+```
+
+The key opens secured routes, but it says only that the caller holds the deployment's key, not who the caller is. So no user is attached: `request.user` is `nil`, and the gate sets `env["tina4.auth_api_key"]` to `true`. Routes guarded with `role` or `can` answer 403 to it, because there is no identity token to read a role from. The key is read from the Bearer header only, never from the body `formToken`, the session or the query string, and it is compared in constant time. With `TINA4_API_KEY` unset or blank, no Bearer value counts as the key.
+
+### FreshToken
+
+When an auth token in the body `formToken` authenticates a request, the response carries that same token in a `FreshToken` header, so `frond.min.js` can send it as `Authorization: Bearer` from then on. It is the token you sent, with the `exp` it arrived with: it is not re-signed with a new lifetime. To hand out a longer-lived credential, call `Tina4::Auth.refresh_token(token)` yourself, where you decide when renewal is allowed.
+
 ---
 
 ## 6. Protecting Routes
@@ -300,7 +329,7 @@ end
 ### Applying Middleware to Routes
 
 ```ruby
-Tina4::Router.get("/api/profile", middleware: "auth_middleware") do |request, response|
+Tina4::Router.get("/api/profile", middleware: [method(:auth_middleware)]) do |request, response|
   response.json({
     user_id: request.user["user_id"],
     email: request.user["email"],
@@ -335,13 +364,13 @@ curl http://localhost:7147/api/profile \
 ### Applying Middleware to a Group
 
 ```ruby
-Tina4::Router.group("/api/admin", middleware: "auth_middleware") do
+Tina4::Router.group("/api/admin", middleware: [method(:auth_middleware)]) do
 
-  Tina4::Router.get("/stats") do |request, response|
+  get("/stats") do |request, response|
     response.json({ active_users: 42 })
   end
 
-  Tina4::Router.get("/logs") do |request, response|
+  get("/logs") do |request, response|
     response.json({ logs: [] })
   end
 
@@ -443,7 +472,7 @@ end.role("admin").can("posts.delete")
 
 Granted permissions may carry a wildcard on the dot boundary. A token granted `posts.*` satisfies a required `posts.delete`. A token granted a bare `*` satisfies everything. The required side stays concrete: you always ask for the exact permission, never a pattern.
 
-A guarded route requires a token. No token or a bad one returns `401`. A valid token that lacks the role or permission returns `403` -- the caller is who they say, but they cannot do this. Pass both and the handler runs.
+A guarded route requires a token, even when it is also marked `.no_auth`, in either order (`.no_auth.role("admin")` and `.role("admin").no_auth` behave the same). No token or a bad one returns `401`. A valid token that lacks the role or permission returns `403` -- the caller is who they say, but they cannot do this. Pass both and the handler runs.
 
 Roles and permissions are separate claims. Tina4 reads them only from the signed token, so a forged `roles` header changes nothing. The core never turns a role into permissions: a role is not a permission. A legacy singular `role: "admin"` claim still works, and Tina4 reads it as `roles: ["admin"]`.
 
@@ -518,7 +547,9 @@ Access session data via `request.session`:
 
 ```ruby
 Tina4::Router.post("/login-form") do |request, response|
-  # After validating credentials...
+  # After validating credentials, give the session a new id first:
+  # the id the browser had before signing in must not open this session.
+  request.session.regenerate
   request.session["user_id"] = 42
   request.session["user_name"] = "Alice"
   request.session["logged_in"] = true
@@ -537,8 +568,8 @@ Tina4::Router.get("/dashboard") do |request, response|
 end
 
 Tina4::Router.post("/logout") do |request, response|
-  # Clear all session data
-  request.session.clear
+  # End the session: the record is removed and the browser gets an expired cookie
+  request.session.destroy
 
   response.redirect("/login")
 end
@@ -724,7 +755,7 @@ Tina4::Router.post("/api/login") do |request, response|
 end
 
 # Get current user profile
-Tina4::Router.get("/api/profile", middleware: "auth_middleware") do |request, response|
+Tina4::Router.get("/api/profile", middleware: [method(:auth_middleware)]) do |request, response|
   db = Tina4.database
 
   user = db.fetch_one(
@@ -740,7 +771,7 @@ Tina4::Router.get("/api/profile", middleware: "auth_middleware") do |request, re
 end
 
 # Update profile
-Tina4::Router.put("/api/profile", middleware: "auth_middleware") do |request, response|
+Tina4::Router.put("/api/profile", middleware: [method(:auth_middleware)]) do |request, response|
   db = Tina4.database
   body = request.body
   user_id = request.user["user_id"]
@@ -771,7 +802,7 @@ Tina4::Router.put("/api/profile", middleware: "auth_middleware") do |request, re
 end
 
 # Change password
-Tina4::Router.put("/api/profile/password", middleware: "auth_middleware") do |request, response|
+Tina4::Router.put("/api/profile/password", middleware: [method(:auth_middleware)]) do |request, response|
   db = Tina4.database
   body = request.body
   user_id = request.user["user_id"]

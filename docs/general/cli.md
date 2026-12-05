@@ -132,7 +132,7 @@ assets, declarations, dependencies, build output, caches, and version-control
 data. Use explicit exclusions for project-specific production trees:
 
 ```bash
-tina4 metrics --exclude '**/dev_admin/**' --exclude '**/gallery/**'
+tina4 metrics --exclude '**/dev_admin/**' --exclude '**/tests/**'
 ```
 
 ### CI gate

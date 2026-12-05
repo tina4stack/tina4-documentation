@@ -50,6 +50,14 @@ The URL path, stripped of query parameters:
 $request->path // "/api/users"
 ```
 
+`$request->path` is the path the router matches: percent-escapes are decoded once, except `%2F` and `%25`, which stay encoded so an escaped slash can't become a path separator. A middleware that checks the path sees exactly what the router sees. `$request->rawPath` holds the path as the client sent it:
+
+```php
+// Request to /files/report%20q1%2Fdraft
+$request->path    // "/files/report q1%2Fdraft"
+$request->rawPath // "/files/report%20q1%2Fdraft"
+```
+
 ### params
 
 Path parameters captured from the URL pattern (see Chapter 2):
@@ -299,7 +307,7 @@ You can also chain `status()` explicitly:
 return $response->status(201)->json(["id" => 7, "created" => true]);
 ```
 
-Same result as `$response->json(["id" => 7, "created" => true], 201)`. Pick whichever reads cleaner in context.
+Same result as `$response->json(["id" => 7, "created" => true], 201)`. Pick whichever reads cleaner in context. A status set with `status()` sticks: `$response($data)` or `render()` called afterwards without a status of its own keeps it.
 
 ### HTTP Status Constants
 

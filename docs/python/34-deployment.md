@@ -27,8 +27,9 @@ TINA4_DATABASE_URL=sqlite:///data/app.db
 
 # Security
 TINA4_CORS_ORIGINS=https://yourdomain.com
-JWT_SECRET=your-long-random-secret-at-least-32-characters
+TINA4_SECRET=your-long-random-secret-at-least-32-characters
 TINA4_RATE_LIMIT=120
+TINA4_TRUSTED_PROXIES=127.0.0.1
 
 # Performance
 TINA4_TEMPLATE_CACHE_TTL=true
@@ -42,6 +43,8 @@ TINA4_TEMPLATE_CACHE_TTL=true
 | `TINA4_DEBUG` | `true` | `false` | Hides stack traces, disables toolbar |
 | `TINA4_LOG_LEVEL` | `ALL` | `WARNING` | Reduces log noise |
 | `TINA4_CORS_ORIGINS` | Your dev front end (for example `http://localhost:3000`), or empty | Your domain | Only listed origins can call the API from a browser |
+| `TINA4_RATE_LIMIT` | unset (off) | A number, such as `120` | The server's rate limiter stays off until this is set. A value that isn't a positive whole number stops startup, so check it before you deploy |
+| `TINA4_TRUSTED_PROXIES` | unset | The proxy's address | Forwarded headers count only from a listed proxy |
 
 ### Sensitive Values
 
@@ -49,13 +52,13 @@ Production secrets never go into version control. The `.env` file is gitignored 
 
 ```bash
 # Docker: pass env vars at runtime
-docker run -e JWT_SECRET=your-secret -e TINA4_DATABASE_URL=sqlite:///data/app.db my-app
+docker run -e TINA4_SECRET=your-secret -e TINA4_DATABASE_URL=sqlite:///data/app.db my-app
 
 # Fly.io: set secrets
-fly secrets set JWT_SECRET=your-secret
+fly secrets set TINA4_SECRET=your-secret
 
 # Railway: use the dashboard or CLI
-railway variables set JWT_SECRET=your-secret
+railway variables set TINA4_SECRET=your-secret
 ```
 
 ---
@@ -207,7 +210,7 @@ docker build -t my-tina4-app .
 docker run -d \
   --name my-app \
   -p 7146:7146 \
-  -e JWT_SECRET=your-production-secret \
+  -e TINA4_SECRET=your-production-secret \
   -e TINA4_DATABASE_URL=sqlite:///data/app.db \
   -v $(pwd)/data:/app/data \
   my-tina4-app
@@ -295,7 +298,7 @@ services:
     environment:
       - TINA4_DEBUG=false
       - TINA4_LOG_LEVEL=WARNING
-      - JWT_SECRET=${JWT_SECRET}
+      - TINA4_SECRET=${TINA4_SECRET}
       - TINA4_DATABASE_URL=sqlite:///data/app.db
     volumes:
       - app-data:/app/data
@@ -525,6 +528,14 @@ server {
 }
 ```
 
+Nginx ends TLS, so the app itself sees plain HTTP from `127.0.0.1`. Tina4 believes the `X-Forwarded-For` and `X-Forwarded-Proto` headers only from a peer listed in `TINA4_TRUSTED_PROXIES`, so list Nginx there:
+
+```bash
+TINA4_TRUSTED_PROXIES=127.0.0.1
+```
+
+With that set, `request.ip` is the real client and the rate limiter counts each client separately. The session cookie gets its `Secure` flag, HSTS goes out, and the CORS same-origin check sees `https`. Leave it unset and every request looks like it came from Nginx over HTTP: the rate limiter counts all your visitors as one client, and the session cookie goes out without `Secure`. If you can't list the proxy, `TINA4_SESSION_SECURE=true` still forces the `Secure` flag.
+
 ---
 
 ## 9. SSL/TLS with Let's Encrypt
@@ -583,7 +594,7 @@ services:
       - "traefik.http.routers.app.tls.certresolver=letsencrypt"
     environment:
       - TINA4_DEBUG=false
-      - JWT_SECRET=${JWT_SECRET}
+      - TINA4_SECRET=${TINA4_SECRET}
 
 volumes:
   letsencrypt:
@@ -619,6 +630,8 @@ Uvicorn runs multiple worker processes by default. Configure the count in `.env`
 ```
 
 Start with the number of CPU cores on your server. For I/O-heavy applications (database queries, external API calls), double or quadruple the core count. CPU-bound work benefits less from extra workers.
+
+The rate limiter keeps its counts in each worker's memory, so with four workers a client can make up to four times `TINA4_RATE_LIMIT` requests in a window. That's a known limitation for now. Set the limit with your worker count in mind, or add a limit at the proxy as well.
 
 ### Load Balancing with Nginx
 

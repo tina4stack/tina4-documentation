@@ -43,11 +43,11 @@ This chapter lists every variable the Python framework reads, grouped by subsyst
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_SECRET` | `tina4-default-secret` | JWT signing secret. Must be long, random, and unique per environment. **Never commit.** |
-| `TINA4_TOKEN_LIMIT` | `60` | JWT token lifetime in minutes. |
-| `TINA4_TOKEN_EXPIRES_IN` | _(inherits `TOKEN_LIMIT`)_ | Alias for `TINA4_TOKEN_LIMIT`. |
-| `TINA4_API_KEY` | _(empty)_ | Static API key used by `Auth.validate_api_key()` as a fallback to JWT. |
-| `TINA4_API_KEY` | _(empty)_ | Legacy alias for `TINA4_API_KEY`. |
+| `TINA4_SECRET` | _(empty)_ | JWT signing secret, at least 32 bytes (`openssl rand -hex 32`). There is no built-in default: a blank or shorter secret is refused. Must be unique per environment. **Never commit.** |
+| `TINA4_TOKEN_EXPIRES_IN` | `60` | Default token lifetime in minutes, for every token helper and Frond form tokens. Wins over `TINA4_TOKEN_LIMIT` when both are set. A value that isn't a positive whole number gives 60, with one warning. A lifetime argument of `0` means this default. |
+| `TINA4_TOKEN_LIMIT` | `60` | The older name for `TINA4_TOKEN_EXPIRES_IN`, read only when that one is unset. |
+| `TINA4_API_KEY` | _(empty)_ | Static API key. Sent as `Authorization: Bearer <key>`, it opens secured routes with no user attached, so `role()`/`can()` routes answer 403, and with `TINA4_CSRF` on such a write needs no form token. Unset means no key. |
+| `API_KEY` | _(empty)_ | Legacy alias, read by `Auth.validate_api_key()` when `TINA4_API_KEY` is unset. |
 
 ---
 
@@ -90,7 +90,7 @@ This chapter lists every variable the Python framework reads, grouped by subsyst
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TINA4_CSP` | `default-src 'self'` | `Content-Security-Policy` header. |
-| `TINA4_CSRF` | `false` | CSRF token validation on POST/PUT/PATCH/DELETE. |
+| `TINA4_CSRF` | `false` | CSRF token validation on POST/PUT/PATCH/DELETE. A write carrying a valid Bearer token or `Bearer <TINA4_API_KEY>` is exempt; a padded or wrong value is not. |
 | `TINA4_HSTS` | _(empty/off)_ | `Strict-Transport-Security` max-age in seconds. Set `31536000` in production with HTTPS. |
 | `TINA4_FRAME_OPTIONS` | `DENY` | `X-Frame-Options` header. |
 | `TINA4_REFERRER_POLICY` | `strict-origin-when-cross-origin` | `Referrer-Policy` header. |
@@ -104,7 +104,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` headers are believed. Empty means the direct peer is always treated as the client. |
+| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` headers are believed. Empty means the direct peer is always treated as the client. Only a listed proxy's `X-Forwarded-Proto` counts for the session cookie's `Secure` flag, HSTS and the CORS same-origin check, and the rate limiter tells clients apart only through a listed proxy. |
 | `TINA4_ALLOW_PRIVATE_REQUESTS` | _(off)_ | Server-Side Request Forgery (SSRF) opt-out. Off by default, so outbound fetches to private, loopback and link-local addresses are refused. Set truthy only in a trusted internal deployment. |
 
 ---
@@ -113,8 +113,8 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | `100` | Maximum requests per window per IP. Set `0` to disable. |
-| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. |
+| `TINA4_RATE_LIMIT` | _(unset: off)_ | Maximum requests per window per IP. Setting it switches the server's limiter on. `false`, `0`, `no` or `off` switches every limiter off (logged once). Any other value that isn't a positive whole number stops startup with `RateLimitConfigError`. Read once, at startup. Counts are kept per process. |
+| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. A value that isn't a positive whole number stops startup with `RateLimitConfigError`. |
 
 ---
 
@@ -122,13 +122,13 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_SESSION_BACKEND` | `file` | Storage backend. Options: `file`, `redis`, `valkey`, `mongo`, `database`. |
-| `TINA4_SESSION_TTL` | `1800` | Session expiry in seconds (30 minutes). |
+| `TINA4_SESSION_BACKEND` | `file` | Storage backend. Options: `file`, `redis`, `valkey`, `mongodb` (or `mongo`), `memcached`, `database`. |
+| `TINA4_SESSION_TTL` | `3600` | Session expiry in seconds (1 hour). `0` means the session never expires and its cookie lasts for the browser session. A negative, decimal or text value uses 3600, with one warning. |
 | `TINA4_SESSION_SAMESITE` | `Lax` | SameSite cookie attribute. Options: `Strict`, `Lax`, `None`. |
 | `TINA4_SESSION_PATH` | `data/sessions` | Filesystem path for the file backend. |
-| `TINA4_SESSION_NAME` | `tina4_session` | Name of the session cookie sent to the browser. |
+| `TINA4_SESSION_NAME` | `tina4_session` | Name of the session cookie sent to the browser. A name that isn't a valid cookie name is replaced by `tina4_session`, with one logged error. |
 | `TINA4_SESSION_HTTPONLY` | `true` | Sets the `HttpOnly` cookie attribute so JavaScript on the page cannot read the session ID. |
-| `TINA4_SESSION_SECURE` | `false` | Sets the `Secure` cookie attribute so the session cookie is only sent over HTTPS. Turn on in production. |
+| `TINA4_SESSION_SECURE` | `false` | Forces the `Secure` cookie attribute so the session cookie is only sent over HTTPS. Without it the flag is set when the request arrived over HTTPS (directly, or through a proxy listed in `TINA4_TRUSTED_PROXIES`). Turn it on behind a TLS proxy you don't list. |
 
 ### Redis/Valkey session backend
 
@@ -147,9 +147,13 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_SESSION_MONGO_URL` | `mongodb://localhost:27017` | MongoDB connection string. |
+| `TINA4_SESSION_MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string (`TINA4_SESSION_MONGO_URL` is accepted as a legacy alias). |
 | `TINA4_SESSION_MONGO_DB` | `tina4` | MongoDB database name. |
 | `TINA4_SESSION_MONGO_COLLECTION` | `sessions` | MongoDB collection name. |
+| `TINA4_SESSION_MONGO_USERNAME` | _(none)_ | Login user, for a server that needs one. |
+| `TINA4_SESSION_MONGO_PASSWORD` | _(none)_ | Login password. |
+
+With credentials set (here or in the URI), the store logs in through `pymongo` only. Without `pymongo` installed, every session operation fails with an error naming it.
 
 ### Memcached session backend
 
@@ -402,7 +406,7 @@ TINA4_SESSION_SECURE=true
 TINA4_SESSION_SAMESITE=Strict
 ```
 
-`TINA4_SESSION_SECURE=true` keeps the cookie off plain HTTP. Turn it on once you have TLS.
+`TINA4_SESSION_SECURE=true` keeps the cookie off plain HTTP. Turn it on once you have TLS. If a proxy ends TLS in front of the app, you can list it in `TINA4_TRUSTED_PROXIES` instead, and the cookie gets `Secure` whenever that proxy says the request arrived over HTTPS.
 
 ### A queue on RabbitMQ or Kafka
 
@@ -482,6 +486,8 @@ TINA4_MAIL_PORT=587
 TINA4_MAIL_USERNAME=noreply@myapp.com
 TINA4_MAIL_PASSWORD=your-smtp-password
 TINA4_MAIL_FROM=noreply@myapp.com
+TINA4_RATE_LIMIT=100
+TINA4_TRUSTED_PROXIES=10.0.0.5
 ```
 
-No `TINA4_DEBUG`. It defaults to `false`, which is what you want in production. Set a real secret, a real database, locked-down CORS origins, HSTS, and SMTP credentials if you send email. Everything else has a production-appropriate default.
+No `TINA4_DEBUG`. It defaults to `false`, which is what you want in production. Set a real secret, a real database, locked-down CORS origins, HSTS, and SMTP credentials if you send email. The rate limiter stays off until `TINA4_RATE_LIMIT` is set, and `TINA4_TRUSTED_PROXIES` names the load balancer in front of the app (use its real address), so the limiter and the session cookie see the real client and scheme. Everything else has a production-appropriate default.

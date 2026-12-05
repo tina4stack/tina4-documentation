@@ -18,7 +18,8 @@
 ## Why this feature exists
 
 A fresh app should show a branded welcome page at `/` so a developer sees the framework is running - but that
-page carries the framework version, a `/__dev` admin link, and a gallery, so it must NEVER appear in
+page carries the framework version, a `/__dev` admin link, and (from 3.13.171, ADR-0120) a short Demos section
+of links where it carried a gallery until 3.13.170, so it must NEVER appear in
 production. The audit question (production behaviour) is already decided and shipped: DEV-ONLY, 404 in prod.
 
 ## Existing implementation evidence
@@ -27,12 +28,14 @@ production. The audit question (production behaviour) is already decided and shi
   request.path == "/" and _is_dev_mode()`; PHP `App.php:877` `if (!$this->isDevelopment()) return;` (the
   route is not even registered in prod); Ruby `rack_app.rb:342` `render_landing_page if path == "/" &&
   dev_mode?`; Node `server.ts:1364` `if (ctx.pathname !== "/" || !isDevMode()) return false`. Each source
-  comment states the reason: the version/dev-admin/gallery must not leak to real users.
+  comment states the reason: the version/dev-admin/gallery must not leak to real users. (3.13.171: the
+  gallery is gone, ADR-0120; the Demos links take its place and stay dev-only too.)
 - A user-defined `/` route ALWAYS wins in all four.
 - MECHANISM DIVERGES: PHP REGISTERS a route during bootstrap (`App.php:632`); Python/Ruby/Node serve from a
   request-time fallback (no-route / 404 / FALLBACK_STAGES) - not a registration.
 - Content is self-contained HTML (branded title `Tina4Python`/`Tina4Php`/`Tina4Ruby`/`Tina4NodeJs`, version,
-  gallery), no external CDN asset. Status 200, `text/html`.
+  gallery until 3.13.170; from 3.13.171 a Demos section of links to tina4stack/tina4-demos with no deploy
+  control and no network call, ADR-0120), no external CDN asset. Status 200, `text/html`.
 - Prod-hide is proven by a REAL end-to-end `GET /` test only in Ruby (`landing_page_spec.rb:214`) and Node
   (`landingPage.test.ts:331`); Python and PHP test only the dev-mode FLAG helper, not the `/` response.
 
@@ -59,7 +62,7 @@ returns 404. A user `/` route always takes precedence.
 ## Failures, side effects and security
 
 - SECURITY (why dev-only matters): in DEV the page exposes the framework version, a `/__dev` admin link, and
-  the gallery. This is correctly gated behind `TINA4_DEBUG`, so production (404) leaks nothing. The prior
+  the Demos links (the gallery with its deploy buttons until 3.13.170; removed by ADR-0120). This is correctly gated behind `TINA4_DEBUG`, so production (404) leaks nothing. The prior
   doc's recommendation to "allow it in production" would REINTRODUCE this fingerprinting leak - reject it.
 
 ## Wire and persistence contract
@@ -111,7 +114,7 @@ both modes.
 
 Serve a branded welcome page at `/` ONLY in dev (`TINA4_DEBUG`) and ONLY when the app has no `/` route (a user
 route wins) and no `pages/index.*` template; in production return 404 so the framework version, the dev-admin
-link, and the gallery never leak. Keep the page self-contained (no external asset). Prove it with a real `GET
+link, and the Demos links never leak. The page links to the demos; it never deploys one (ADR-0120). Keep the page self-contained (no external asset). Prove it with a real `GET
 /`: 200 + banner in dev, 404 + no banner in prod.
 
 ## Audit closure checklist

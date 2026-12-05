@@ -27,8 +27,9 @@ TINA4_DATABASE_URL=sqlite:///data/app.db
 
 # Security
 TINA4_CORS_ORIGINS=https://yourdomain.com
-JWT_SECRET=your-long-random-secret-at-least-32-characters
+TINA4_SECRET=your-long-random-secret-at-least-32-characters
 TINA4_RATE_LIMIT=120
+TINA4_TRUSTED_PROXIES=127.0.0.1
 
 # Performance
 TINA4_TEMPLATE_CACHE_TTL=true
@@ -49,13 +50,13 @@ Production secrets never go into version control. The `.env` file is gitignored 
 
 ```bash
 # Docker: pass env vars at runtime
-docker run -e JWT_SECRET=your-secret -e TINA4_DATABASE_URL=sqlite:///data/app.db my-app
+docker run -e TINA4_SECRET=your-secret -e TINA4_DATABASE_URL=sqlite:///data/app.db my-app
 
 # Fly.io: set secrets
-fly secrets set JWT_SECRET=your-secret
+fly secrets set TINA4_SECRET=your-secret
 
 # Railway: use the dashboard or CLI
-railway variables set JWT_SECRET=your-secret
+railway variables set TINA4_SECRET=your-secret
 ```
 
 ---
@@ -223,7 +224,7 @@ services:
     environment:
       - TINA4_DEBUG=false
       - TINA4_LOG_LEVEL=WARNING
-      - JWT_SECRET=${JWT_SECRET}
+      - TINA4_SECRET=${TINA4_SECRET}
       - TINA4_DATABASE_URL=sqlite:///data/app.db
       - TINA4_CACHE_BACKEND=redis
       - TINA4_CACHE_URL=redis://redis:6379
@@ -499,6 +500,14 @@ server {
 }
 ```
 
+Nginx ends TLS, so the request reaches Tina4 over plain HTTP from `127.0.0.1`. Tina4 believes the `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers only from a peer listed in `TINA4_TRUSTED_PROXIES`, so list Nginx there:
+
+```bash
+TINA4_TRUSTED_PROXIES=127.0.0.1
+```
+
+Without it, every client looks like `127.0.0.1` to the rate limiter, the session cookie loses its `Secure` flag, and HSTS (with `TINA4_HSTS` set) isn't sent. If you can't list the proxy, `TINA4_SESSION_SECURE=true` keeps the cookie `Secure` regardless.
+
 ---
 
 ## 9. SSL/TLS with Let's Encrypt
@@ -557,7 +566,7 @@ services:
       - "traefik.http.routers.app.tls.certresolver=letsencrypt"
     environment:
       - TINA4_DEBUG=false
-      - JWT_SECRET=${JWT_SECRET}
+      - TINA4_SECRET=${TINA4_SECRET}
 
 volumes:
   letsencrypt:
@@ -700,6 +709,8 @@ Scaling introduces shared-state problems. When four instances serve requests, ea
 **File uploads:** Store uploaded files in shared storage (S3, a mounted volume) -- not the local filesystem of a single container.
 
 **Cache:** Use Redis as the cache backend so all instances share the same cache.
+
+**Rate limiting:** The built-in limiter keeps its counts in memory, per process. Four instances (or four Puma workers) each keep their own count, so a client can make up to four times `TINA4_RATE_LIMIT` before every instance refuses it. That is a known limitation for now. If you need one shared limit, enforce it at the load balancer as well.
 
 ---
 

@@ -200,7 +200,7 @@
         "ruby": "spec/response_cache_per_credential_spec.rb",
         "nodejs": "test/responseCachePerCredential.test.ts"
       },
-      "proposed_cases": [
+      "cases": [
         "response_cache_does_not_serve_a_credentialed_page_to_an_anonymous_caller",
         "response_cache_does_not_serve_a_credentialed_page_to_another_credential",
         "response_cache_serves_a_credentialed_page_again_to_the_same_credential",
@@ -209,7 +209,7 @@
         "response_cache_stores_only_a_hash_of_the_credential",
         "response_cache_still_serves_an_anonymous_page_to_a_credentialed_caller"
       ],
-      "status": "OWED until the framework PRs on branch fix/cache-per-credential-171 merge into v3; then move proposed_cases to cases. Green and mutation-proved on the branches 2026-12-05 (five mutations per framework: key by URL only, session not treated as a credential, raw credential in the key, lookup ignoring the credential entry, no anonymous fallback; each turned the suite red)."
+      "status": "PROVEN in all four 2026-12-05: tina4-python#399, tina4-php#457, tina4-ruby#228 and tina4-nodejs#271 merged into v3 (python 05803624, php 6f4d67a8, ruby ae8c4c9, nodejs e69e3661), CI green with every case run. Real dispatch, real tokens, real sessions, the real cache backend, no test doubles. Mutation-proved in all four (five mutations each: key by URL only, session not treated as a credential, raw credential in the key, lookup ignoring the credential entry, no anonymous fallback; each turned the suite red)."
     }
   ]
 }

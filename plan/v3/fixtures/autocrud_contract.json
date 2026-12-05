@@ -176,7 +176,7 @@
         "ruby": "spec/autocrud_secure_reads_spec.rb",
         "nodejs": "test/autoCrudSecureReads.test.ts"
       },
-      "proposed_cases": [
+      "cases": [
         "autocrud_secure_reads_refuses_an_anonymous_list",
         "autocrud_secure_reads_refuses_an_anonymous_get_by_id",
         "autocrud_secure_reads_serves_an_authorised_read",
@@ -184,7 +184,7 @@
         "autocrud_reads_stay_public_by_default",
         "autocrud_discover_honours_secure_reads"
       ],
-      "status": "OWED until the framework PRs on branch feat/autocrud-secure-reads-171 merge into v3; then move proposed_cases to cases. Green and mutation-proved on the branches 2026-12-05 (list or get-by-id ignoring the flag, register or discover dropping it, and reads secured without the flag each turned the suite red)."
+      "status": "PROVEN in all four 2026-12-05: tina4-python#400, tina4-php#458, tina4-ruby#229 and tina4-nodejs#272 merged into v3 (python 05803624, php 6f4d67a8, ruby ae8c4c9, nodejs e69e3661), CI green with every case run. Real SQLite, real models (one discovered from disk), real tokens, real dispatch and the real Swagger generator, no test doubles. Mutation-proved in all four (list or get-by-id ignoring the flag, register or discover dropping it, reads secured without the flag; each turned the suite red)."
     }
   ]
 }

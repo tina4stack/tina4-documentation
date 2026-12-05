@@ -146,30 +146,26 @@ Set `TINA4_CORS_ORIGINS` in `.env` and Tina4 applies CORS headers globally. The 
 
 Prevents a single client from flooding your API. Tracks requests per IP. Returns `429 Too Many Requests` when exceeded.
 
-Configure in `.env`:
+Setting `TINA4_RATE_LIMIT` in `.env` switches it on:
 
 ```bash
-TINA4_RATE_LIMIT=60
+TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-60 requests per 60 seconds per IP. Register it globally:
-
-```php
-<?php
-use Tina4\Middleware;
-use Tina4\Middleware\RateLimiter;
-
-Middleware::use(RateLimiter::class);
-```
+100 requests per 60 seconds per IP. Unset, there is no limiter; `TINA4_RATE_WINDOW` defaults to 60 seconds. `App::start()` reads the policy once and attaches the limiter globally, so there's nothing to register. `false`, `0`, `no` or `off` switches every limiter off, and that is logged once. A value that isn't a positive whole number throws `RateLimitConfigError` naming the setting: the built-in server doesn't start, and under php-fpm, Apache or `php -S` every request answers 500 until you fix it.
 
 When exceeded, the `beforeRateLimit` method sets a 429 status on the response, which short-circuits the handler. The response includes rate limit headers:
 
 ```
-X-RateLimit-Limit: 60
+X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
 Retry-After: 42
 ```
+
+The global limiter runs before route matching and the auth gate. A 404, a static file and a failed sign-in all count, which makes it the tool for slowing down password guessing. Health and readiness probes are never counted.
+
+The counts outlive the request. With one long-lived process they stay in memory. Under php-fpm, Apache, `php -S`, or the built-in server's fork and worker modes, they live where every process sees them: the shared cache named by `TINA4_CACHE_BACKEND` (Redis, Valkey and Memcached count with an atomic increment), or without one, a small locked file per client under `data/ratelimit/`. The client address is `$request->ip`, which reads forwarding headers only from a proxy listed in `TINA4_TRUSTED_PROXIES`. Behind an unlisted proxy every client shares one limit.
 
 ### Built-in RequestLogger
 
@@ -1163,6 +1159,10 @@ Router::get("/api/admin/users", function (Request $request, Response $response) 
 
 Two methods. One rule. No surprises.
 
+A role or permission guard adds to the rule rather than bending it: `->role()` and `->can()` require a token even on a route marked `->noAuth()`, in either order.
+
+When the gate refuses a request, the route never runs, and neither do the route's own after-hooks. The app-wide `after*` hooks registered with `Middleware::use()` still run on the 401, so a request logger or a header middleware sees refused requests too, and in debug the 401 page carries the toolbar.
+
 ---
 
 ### 2. CSRF Protection
@@ -1239,11 +1239,14 @@ Use POST body or X-Form-Token header instead.
 
 #### Skipping CSRF Validation
 
-Three scenarios skip CSRF checks automatically:
+Four scenarios skip CSRF checks automatically:
 
 1. **GET, HEAD, OPTIONS** - Safe methods don't modify state.
-2. **Requests with a valid Bearer token** - API clients authenticate with tokens, not cookies. CSRF only matters for cookie-based sessions.
-3. **Routes with `->noCsrf()`** - the explicit opt-out for server-to-server endpoints (webhooks, payment callbacks) that carry no browser session and so have no cross-site-forgery surface.
+2. **Requests with a valid Bearer token** - API clients authenticate with tokens, not cookies. CSRF only matters for cookie-based sessions. A form token sent as a Bearer value isn't an identity token, so it doesn't count.
+3. **Requests authenticated by `TINA4_API_KEY`** - the key sent as `Authorization: Bearer <key>` marks a machine client, so no form token is asked of it. A wrong key earns no exemption.
+4. **Routes with `->noCsrf()`** - the explicit opt-out for server-to-server endpoints (webhooks, payment callbacks) that carry no browser session and so have no cross-site-forgery surface.
+
+The `Bearer` scheme is matched in any case (`bearer`, `BEARER`). The header must be exactly the scheme, one space and the value: a value padded with extra whitespace doesn't skip the check.
 
 `->noAuth()` does **not** skip CSRF. It drops the identity requirement (who), not the origin check (did our own form send this). So a public contact or sign-up form marked `->noAuth()` still renders `{{ form_token() }}` and stays protected against cross-site posts - a public form can be both open to anonymous visitors and CSRF-safe. Reach for `->noCsrf()` only when there is genuinely no browser form behind the write.
 
@@ -1376,7 +1379,8 @@ Router::post("/api/login", function (Request $request, Response $response) {
         "role" => $user->role,
     ], $secret);
 
-    // Store user in session
+    // Give the signed-in session a new id, then store the user in it
+    $request->session->regenerate();
     $request->session->set("user_id", $user->id);
     $request->session->set("email", $user->email);
     $request->session->set("role", $user->role);
@@ -1523,7 +1527,7 @@ function handleLogin(result) {
 
 #### Token Refresh
 
-Tokens expire based on `TINA4_TOKEN_LIMIT` (default: 60 minutes). The `frond.min.js` frontend library handles token refresh automatically: every response includes a `FreshToken` header with a new token. The client stores it and uses it for the next request.
+Tokens expire based on `TINA4_TOKEN_EXPIRES_IN` (or the older `TINA4_TOKEN_LIMIT`; default: 60 minutes). When a form posts a valid auth token in its `formToken` field, the response carries that same token back in a `FreshToken` header, and the `frond.min.js` frontend library stores it and sends it as a Bearer token from then on. It keeps the expiry it arrived with: the gate never re-signs it with a new lifetime. To renew a token before it expires, call `Auth::refreshToken()` from a route you control.
 
 For custom AJAX code, read the header yourself:
 
@@ -1544,7 +1548,7 @@ if (freshToken) {
 
 Brute-force login attempts. Credential stuffing. API abuse. Rate limiting stops all of them.
 
-Tina4 includes a sliding-window rate limiter that tracks requests per IP address. It activates automatically.
+Tina4 includes a sliding-window rate limiter that tracks requests per IP address. Setting `TINA4_RATE_LIMIT` switches it on:
 
 ```bash
 TINA4_RATE_LIMIT=100
@@ -1556,8 +1560,11 @@ One hundred requests per sixty seconds per IP. Exceed the limit and the server r
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
-X-RateLimit-Reset: 45
+X-RateLimit-Reset: 1767225645
+Retry-After: 45
 ```
+
+`X-RateLimit-Reset` is a Unix timestamp. `TINA4_RATE_LIMIT=off` (or `false`, `0`, `no`) switches it off, and a value that isn't a positive whole number stops the start with `RateLimitConfigError`. The global limiter runs before route matching and the auth gate, so every failed sign-in counts against the caller. That's the limiter to lean on against password guessing.
 
 For login routes, consider a stricter limit:
 
@@ -1624,7 +1631,8 @@ Before you deploy, verify:
 - [ ] Session is regenerated after login (prevents session fixation).
 - [ ] Passwords are hashed with `Auth::hashPassword()` - never stored in plain text.
 - [ ] File uploads are validated and size-limited (`TINA4_MAX_UPLOAD_SIZE`).
-- [ ] Rate limiting is active on login and registration routes.
+- [ ] `TINA4_RATE_LIMIT` is set, so the global limiter counts failed sign-ins.
+- [ ] A TLS-terminating proxy is listed in `TINA4_TRUSTED_PROXIES` (or `TINA4_SESSION_SECURE=true`).
 - [ ] Expired sessions redirect to login with a return URL.
 
 ---

@@ -61,16 +61,16 @@ if cors.is_preflight(request):
 
 The rate limiter prevents abuse by limiting how many requests a single IP can make in a sliding time window. It uses an in-memory store that is thread-safe.
 
-Configure via `.env`:
+The server's limiter stays off until you set `TINA4_RATE_LIMIT` in `.env`:
 
 ```bash
 TINA4_RATE_LIMIT=60
 TINA4_RATE_WINDOW=60
 ```
 
-This allows 60 requests per 60-second window per IP address. When a client exceeds the limit, they receive a `429 Too Many Requests` response with a `Retry-After` header.
+This allows 60 requests per 60-second window per IP address. `TINA4_RATE_WINDOW` defaults to 60 seconds. When a client exceeds the limit, they receive a `429 Too Many Requests` response with a `Retry-After` header.
 
-Rate limit headers are included in every response:
+Rate limit headers are included in every counted response:
 
 ```
 X-RateLimit-Limit: 60
@@ -96,7 +96,7 @@ if not allowed:
 limiter.apply_headers(response, info)
 ```
 
-Like CORS, the rate limiter is active by default based on your `.env` configuration.
+A bare `RateLimiter()` reads `TINA4_RATE_LIMIT` and `TINA4_RATE_WINDOW` (100 requests per 60 seconds when they're unset); `RateLimiter(5, 60)` uses the numbers you give it. The server's own limiter is a separate thing: it runs only when `TINA4_RATE_LIMIT` is set, as the Rate Limiting section below explains.
 
 ---
 
@@ -385,6 +385,8 @@ Handler
 B: after
 A: after
 ```
+
+The auth gate sits between the app-wide middleware (registered with `Middleware.use`) and the route's own middleware. When the gate refuses a request with a 401 or 403, the route's own middleware never ran, so none of its after hooks run either. The app-wide after hooks still run, so an access log or a header middleware sees the refused request too.
 
 ---
 
@@ -980,7 +982,7 @@ Use POST body or X-Form-Token header instead.
 Three scenarios skip CSRF checks automatically:
 
 1. **GET, HEAD, OPTIONS** - Safe methods don't modify state.
-2. **Requests with a valid Bearer token** - API clients authenticate with tokens, not cookies. CSRF only matters for cookie-based sessions.
+2. **Requests with a valid Bearer token or the API key** - API clients authenticate with tokens, not cookies. CSRF only matters for cookie-based sessions. A write that carries `Authorization: Bearer <TINA4_API_KEY>` is skipped too. The scheme is read in any case (`bearer`, `BEARER`), but the value must be exactly `<scheme> <token>`: a wrong key, a token that fails verification, or a value padded with extra spaces earns no exemption, and the form token is still required.
 3. **Routes with `@no_csrf()`** - the explicit opt-out for server-to-server endpoints (webhooks, payment callbacks) that carry no browser session and so have no cross-site-forgery surface.
 
 `@noauth()` does **not** skip CSRF. It drops the identity requirement (who), not the origin check (did our own form send this). So a public contact or sign-up form marked `@noauth()` still renders `{{ form_token() }}` and stays protected against cross-site posts - a public form can be both open to anonymous visitors and CSRF-safe. Reach for `@no_csrf()` only when there is genuinely no browser form behind the write.
@@ -1108,6 +1110,10 @@ async def login(request, response):
         {"sub": user["id"], "email": user["email"], "role": user["role"]}
     )
 
+    # New session id at sign-in: the id the browser had before signing in
+    # must not open the signed-in session
+    request.session.regenerate()
+
     # Store user in session
     request.session.set("user_id", user["id"])
     request.session.set("email", user["email"])
@@ -1117,7 +1123,7 @@ async def login(request, response):
     return response({"token": token, "user": {"id": user["id"], "email": user["email"]}})
 ```
 
-The `@noauth()` decorator opens this route to unauthenticated requests. The handler validates credentials and issues a token. The session stores the user identity for server-side lookups.
+The `@noauth()` decorator opens this route to unauthenticated requests. The handler validates credentials and issues a token. `regenerate()` moves the session to a fresh id before anything is stored, so an id the browser picked up before signing in never opens the signed-in session. The session then stores the user identity for server-side lookups.
 
 #### The Login Form
 
@@ -1245,7 +1251,7 @@ function handleLogin(result) {
 
 #### Token Refresh
 
-Tokens expire based on `TINA4_TOKEN_LIMIT` (default: 60 minutes). The `frond.min.js` frontend library handles token refresh automatically: every response includes a `FreshToken` header with a new token. The client stores it and uses it for the next request.
+Tokens expire after `TINA4_TOKEN_EXPIRES_IN` minutes (the older name `TINA4_TOKEN_LIMIT` is read when it's unset; default 60). When a form posts an auth token in its `formToken` field, the gate hands that same token back in a `FreshToken` header, so `frond.min.js` can send it as `Authorization: Bearer` from then on. It isn't re-signed: the token keeps the expiry it arrived with. When you want a longer-lived credential, call `refresh_token()` yourself, where you decide when renewal is allowed.
 
 For custom AJAX code, read the header yourself:
 
@@ -1266,7 +1272,7 @@ if (freshToken) {
 
 Brute-force login attempts. Credential stuffing. API abuse. Rate limiting stops all of them.
 
-Tina4 includes a sliding-window rate limiter that tracks requests per IP address. It activates automatically.
+Tina4 includes a sliding-window rate limiter that tracks requests per IP address. It's off until you set `TINA4_RATE_LIMIT`:
 
 ```bash
 TINA4_RATE_LIMIT=100
@@ -1281,17 +1287,31 @@ X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 45
 ```
 
-For login routes, consider a stricter limit:
+The server reads the policy once, at startup:
+
+- `TINA4_RATE_LIMIT=false` (or `0`, `no`, `off`) switches every limiter off, and says so once in the log.
+- A `TINA4_RATE_LIMIT` or `TINA4_RATE_WINDOW` that isn't a positive whole number stops the start: `run()` raises `RateLimitConfigError` naming the setting and exits 1. Check both values before you deploy.
+- Health and readiness probes (`/health`, `/__health`, `/ready`, `/__ready` and your `TINA4_HEALTH_PATH` / `TINA4_READINESS_PATH`) are never counted.
+- The client is `request.ip`, which reads a forwarded header only from a proxy listed in `TINA4_TRUSTED_PROXIES`. Behind an unlisted proxy every client shares the proxy's address.
+- Counts live in the memory of each process. With several workers, each worker counts on its own, so a client can make up to the limit once per worker. That's a known limitation for now.
+
+The global limiter runs before the router matches a route and before the auth gate. A request that ends in a 404 or a 401 is counted, so this is the limiter that slows down sign-in guessing. A route's own middleware runs after the gate, so it never sees a request the gate refused.
+
+For a public login route you can add a tighter limit of your own on top:
 
 ```python
 from tina4_python.core.router import post, noauth, middleware
+from tina4_python.core.rate_limiter import RateLimiter
+
+login_limiter = RateLimiter(5, 60)  # 5 attempts per 60 seconds
 
 class LoginRateLimit:
     @staticmethod
     def before_rate_check(request, response):
-        # Custom rate limiter: 5 attempts per 60 seconds for login
-        ip = request.ip
-        # ... implement per-route rate limiting ...
+        allowed, info = login_limiter.check(request.ip)
+        login_limiter.apply_headers(response, info)
+        if not allowed:
+            return request, response.json({"error": "Too many attempts"}, 429)
         return request, response
 
 @noauth()
@@ -1343,7 +1363,8 @@ Before you deploy, verify:
 - [ ] Session is regenerated after login (prevents session fixation).
 - [ ] Passwords are hashed with `Auth.hash_password()`, never stored in plain text.
 - [ ] File uploads are validated and size-limited (`TINA4_MAX_UPLOAD_SIZE`).
-- [ ] Rate limiting is active on login and registration routes.
+- [ ] `TINA4_RATE_LIMIT` is set. The server's limiter is off until you set it, and once on it counts failed sign-ins too.
+- [ ] Behind a TLS-terminating proxy, the proxy is listed in `TINA4_TRUSTED_PROXIES` (or `TINA4_SESSION_SECURE=true` is set), so the session cookie gets its `Secure` flag.
 - [ ] Expired sessions redirect to login with a return URL.
 
 ---

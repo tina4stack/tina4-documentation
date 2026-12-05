@@ -572,7 +572,7 @@ Router::get("/api/public/info", function ($request, $response) {
 });
 ```
 
-The `@noauth` decorator tells Tina4 to skip authentication for this route, even if global auth middleware is configured.
+The `@noauth` decorator tells Tina4 to skip authentication for this route, even if global auth middleware is configured. A role or permission guard (`->role()`, `->can()`) on the same route still applies: it needs a token, so no token is `401` and the wrong role is `403`.
 
 ### @secured -- Protected GET Routes
 

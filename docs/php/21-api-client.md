@@ -20,6 +20,17 @@ $api = new Api('https://api.example.com');
 
 The `Api` class stores the base URL and shared configuration. Individual requests specify the path.
 
+Calling several hosts from one client? Build it without a base URL and give each call a full URL:
+
+```php
+$api = new Api('');
+$api->setBearerToken($token);
+
+$result = $api->sendRequest('GET', 'https://api.example.com/v1/orders');
+```
+
+With no base URL to bind it to, the Authorization header, and the headers you configured, go to the URL each call names. If the server redirects to another origin, the client drops the Authorization and Cookie headers before it follows.
+
 ---
 
 ## 3. sendRequest()
@@ -150,7 +161,7 @@ echo count($result['body']);   // 5
 
 ## 7. Custom Headers
 
-Use `addCustomHeaders()` to set headers that apply to all subsequent requests from this client instance.
+Use `addHeaders()` to set headers that apply to all subsequent requests from this client instance.
 
 ```php
 <?php
@@ -158,7 +169,7 @@ use Tina4\Api;
 
 $api = new Api('https://api.stripe.com/v1');
 
-$api->addCustomHeaders([
+$api->addHeaders([
     'Authorization' => 'Bearer sk_test_YOUR_STRIPE_KEY_HERE',
     'Stripe-Version' => '2023-10-16',
     'Idempotency-Key' => bin2hex(random_bytes(16))
@@ -217,7 +228,7 @@ $accessToken = $tokenResult['body']['access_token'];
 
 // Step 2: Use the token for API calls
 $api = new Api('https://api.example.com');
-$api->addCustomHeaders([
+$api->addHeaders([
     'Authorization' => "Bearer {$accessToken}",
     'Accept'        => 'application/json'
 ]);

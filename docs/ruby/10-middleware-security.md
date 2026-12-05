@@ -60,6 +60,10 @@ Tina4::Middleware.use(Tina4::RequestLoggerMiddleware)
 
 If a `before_*` method returns a response with status >= 400, the handler is skipped (short-circuit).
 
+When the auth gate refuses a request (a 401 or 403), the route's own middleware and its `after_*` hooks don't run, because the route never ran. Global middleware registered with `Tina4::Middleware.use` still runs its `after_*` hooks, so a logger or a header middleware sees the refusal too.
+
+Path-pattern middleware (`Tina4::Middleware.before("/api/*")`) matches `request.path`, the same decoded path the router matches.
+
 ---
 
 ## 3. Built-in CorsMiddleware
@@ -74,69 +78,43 @@ TINA4_CORS_MAX_AGE=86400
 TINA4_CORS_CREDENTIALS=true
 ```
 
-Apply it to a group:
-
-```ruby
-Tina4::Router.group("/api", middleware: "CorsMiddleware") do
-
-  Tina4::Router.get("/products") do |request, response|
-    response.json({ products: [] })
-  end
-
-  Tina4::Router.post("/products") do |request, response|
-    response.json({ created: true }, 201)
-  end
-
-end
-```
+There is nothing to attach. The server adds the CORS headers to every response and answers preflight `OPTIONS` requests itself, so no route or group names `CorsMiddleware`.
 
 ---
 
 ## 4. Built-in RateLimiter
 
-Rate limiting prevents a single client from overwhelming your API. Configure it in `.env`:
+Rate limiting stops a single client from overwhelming your API. It is off until you set `TINA4_RATE_LIMIT` in `.env`:
 
 ```bash
-TINA4_RATE_LIMIT=60
+TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-This means 60 requests per 60 seconds per IP. Apply it:
+That allows 100 requests per 60 seconds per client address. `Tina4.initialize!` reads both settings once, at boot. With `TINA4_RATE_LIMIT` set, it attaches the limiter globally, where it runs before route matching and before the auth gate, so a 404 and a failed sign-in count like any other request. `TINA4_RATE_WINDOW` defaults to 60 seconds.
 
-```ruby
-Tina4::Router.group("/api/public", middleware: "RateLimiter") do
+- `false`, `0`, `no` or `off` switches every limiter off, and the boot logs that once.
+- Any other value that isn't a positive whole number stops the boot with `Tina4::RateLimitConfigError`, naming the setting.
+- Health and readiness probes (`/health`, `/__health`, `/ready`, `/__ready` and the paths in `TINA4_HEALTH_PATH` / `TINA4_READINESS_PATH`) are never counted.
+- The client address is `request.ip`, which reads forwarded headers only from a proxy listed in `TINA4_TRUSTED_PROXIES`. Behind an unlisted proxy every client shares the proxy's address.
 
-  Tina4::Router.get("/search") do |request, response|
-    q = request.query["q"] || ""
-    response.json({ query: q, results: [] })
-  end
-
-end
-```
-
-When a client exceeds the limit:
+When a client exceeds the limit it gets a 429 with a `Retry-After` header:
 
 ```json
-{"error":"Rate limit exceeded. Try again in 42 seconds.","retry_after":42}
+{"error":"Too Many Requests","retry_after":42}
 ```
 
-### Custom Limits Per Group
+### One Policy, Two Places
+
+There is one limit, set in `.env`. You can also attach `Tina4::RateLimiterMiddleware` to a route or group, which gives those routes a count of their own on top of the global one. It runs after the auth gate, so it never sees a request the gate refused. To slow down sign-in guessing, rely on the global limiter: it counts every failed attempt.
 
 ```ruby
-# Public endpoints: 30 requests per minute
-Tina4::Router.group("/api/public", middleware: "RateLimiter:30") do
-  Tina4::Router.get("/search") do |request, response|
-    response.json({ results: [] })
-  end
-end
-
-# Authenticated endpoints: 120 requests per minute
-Tina4::Router.group("/api/v1", middleware: ["auth_middleware", "RateLimiter:120"]) do
-  Tina4::Router.get("/data") do |request, response|
-    response.json({ data: [] })
-  end
-end
+Tina4::Router.post("/api/contact", middleware: [Tina4::RateLimiterMiddleware]) do |request, response|
+  response.json({ received: true })
+end.no_auth
 ```
+
+Counts live in memory, per process. Under Puma with several workers, each worker keeps its own count, so a client can make up to the limit times the number of workers. That is a known limitation until the counts move to a shared store.
 
 ### Built-in RequestLoggerMiddleware
 
@@ -316,7 +294,7 @@ Register globally or apply to groups:
 Tina4::Middleware.use(InputSanitizer)
 
 # On a specific group
-Tina4::Router.group("/api", middleware: "InputSanitizer") do
+Tina4::Router.group("/api", middleware: [InputSanitizer]) do
   # routes here
 end
 ```
@@ -352,13 +330,13 @@ end
 Apply it to protected routes:
 
 ```ruby
-Tina4::Router.group("/api/protected", middleware: "JwtAuthMiddleware") do
+Tina4::Router.group("/api/protected", middleware: [JwtAuthMiddleware]) do
 
-  Tina4::Router.get("/profile") do |request, response|
+  get("/profile") do |request, response|
     response.json({ user: request.user })
   end
 
-  Tina4::Router.post("/settings") do |request, response|
+  post("/settings") do |request, response|
     user_id = request.user["sub"]
     response.json({ updated: true, user_id: user_id })
   end
@@ -373,11 +351,11 @@ end
 Pass middleware as a keyword argument to any route method:
 
 ```ruby
-Tina4::Router.get("/api/data", middleware: "log_request") do |request, response|
+Tina4::Router.get("/api/data", middleware: [method(:log_request)]) do |request, response|
   response.json({ data: [1, 2, 3] })
 end
 
-Tina4::Router.post("/api/data", middleware: ["log_request", "require_json"]) do |request, response|
+Tina4::Router.post("/api/data", middleware: [method(:log_request), method(:require_json)]) do |request, response|
   response.json({ created: true }, 201)
 end
 ```
@@ -391,27 +369,27 @@ For a single middleware, pass a string. For multiple, pass an array. Each middle
 Groups apply middleware to every route inside them:
 
 ```ruby
-# Public API -- rate limited, CORS enabled
-Tina4::Router.group("/api/public", middleware: ["CorsMiddleware", "RateLimiter:30"]) do
+# Public API -- its own rate-limit count (CORS comes from the server)
+Tina4::Router.group("/api/public", middleware: [Tina4::RateLimiterMiddleware]) do
 
-  Tina4::Router.get("/products") do |request, response|
+  get("/products") do |request, response|
     response.json({ products: [] })
   end
 
-  Tina4::Router.get("/categories") do |request, response|
+  get("/categories") do |request, response|
     response.json({ categories: [] })
   end
 
 end
 
 # Admin API -- auth required, IP restricted, logged
-Tina4::Router.group("/api/admin", middleware: ["log_request", "ip_whitelist", "auth_middleware"]) do
+Tina4::Router.group("/api/admin", middleware: [method(:log_request), method(:ip_whitelist), method(:auth_middleware)]) do
 
-  Tina4::Router.get("/users") do |request, response|
+  get("/users") do |request, response|
     response.json({ users: [] })
   end
 
-  Tina4::Router.delete("/users/{id:int}") do |request, response|
+  delete("/users/{id:int}") do |request, response|
     id = request.params["id"]
     response.json({ deleted: id })
   end
@@ -451,7 +429,7 @@ end
 ```
 
 ```ruby
-Tina4::Router.get("/api/test", middleware: ["middleware_a", "middleware_b", "middleware_c"]) do |request, response|
+Tina4::Router.get("/api/test", middleware: [method(:middleware_a), method(:middleware_b), method(:middleware_c)]) do |request, response|
   $stderr.puts "Handler"
   response.json({ ok: true })
 end
@@ -563,9 +541,9 @@ end
 ```ruby
 # src/routes/api.rb
 
-Tina4::Router.group("/api/v1", middleware: ["add_request_id", "log_request", "CorsMiddleware", "require_api_key"]) do
+Tina4::Router.group("/api/v1", middleware: [method(:add_request_id), method(:log_request), method(:require_api_key)]) do
 
-  Tina4::Router.get("/products") do |request, response|
+  get("/products") do |request, response|
     response.json({ products: [
       { id: 1, name: "Widget", price: 9.99 },
       { id: 2, name: "Gadget", price: 19.99 }
@@ -585,7 +563,7 @@ Build a middleware called `validate_api_key` that:
 2. Validates the key against a comma-separated list stored in the `API_KEYS` environment variable
 3. If the key is missing, returns `401` with `{"error": "API key required"}`
 4. If the key is invalid, returns `403` with `{"error": "Invalid API key"}`
-5. If the key is valid, attaches the key to `request.api_key` and continues
+5. If the key is valid, attaches the key to `request.user` (as `request.user["api_key"]`) and continues
 6. Apply this middleware to a route group with at least two endpoints
 
 ### Setup
@@ -631,16 +609,16 @@ def validate_api_key(request, response, next_handler)
     return response.json({ error: "Invalid API key" }, 403)
   end
 
-  request.api_key = api_key
+  request.user = { "api_key" => api_key }
 
   next_handler.call(request, response)
 end
 
-Tina4::Router.group("/api/partner", middleware: "validate_api_key") do
+Tina4::Router.group("/api/partner", middleware: [method(:validate_api_key)]) do
 
-  Tina4::Router.get("/data") do |request, response|
+  get("/data") do |request, response|
     response.json({
-      authenticated_with: request.api_key,
+      authenticated_with: request.user["api_key"],
       data: [
         { id: 1, value: "alpha" },
         { id: 2, value: "beta" }
@@ -648,9 +626,9 @@ Tina4::Router.group("/api/partner", middleware: "validate_api_key") do
     })
   end
 
-  Tina4::Router.get("/stats") do |request, response|
+  get("/stats") do |request, response|
     response.json({
-      authenticated_with: request.api_key,
+      authenticated_with: request.user["api_key"],
       stats: {
         total_requests: 1423,
         avg_response_ms: 42
@@ -707,7 +685,7 @@ end
 
 **Cause:** `log_request` runs before `add_request_id`. Middleware executes in the order listed.
 
-**Fix:** Put `add_request_id` before `log_request` in the array: `["add_request_id", "log_request"]`.
+**Fix:** Put `add_request_id` before `log_request` in the array: `[method(:add_request_id), method(:log_request)]`.
 
 ### 4. CORS Preflight Returns 404
 
@@ -717,13 +695,13 @@ end
 
 **Fix:** Apply `CorsMiddleware` to the group. It automatically handles `OPTIONS` requests.
 
-### 5. Rate Limiter Counts Preflight Requests
+### 5. Rate Limiter and Preflight Requests
 
-**Problem:** Your frontend hits the rate limit faster than expected because every `POST` request counts as two requests.
+**Problem:** You expect every `POST` from the browser to count twice, once for its `OPTIONS` preflight.
 
-**Cause:** The rate limiter counts all requests, including `OPTIONS`.
+**Cause:** It doesn't. A real CORS preflight (an `OPTIONS` with `Origin` and `Access-Control-Request-Method`) is answered before the global limiter runs, so it never counts. A bare `OPTIONS` without those headers does count.
 
-**Fix:** Put `CorsMiddleware` before `RateLimiter` in the middleware chain.
+**Fix:** Nothing to change. Size `TINA4_RATE_LIMIT` for the real requests a client makes.
 
 ### 6. Middleware File Not Auto-Loaded
 
@@ -894,7 +872,7 @@ Use POST body or X-Form-Token header instead.
 Three scenarios skip CSRF checks automatically:
 
 1. **GET, HEAD, OPTIONS** - Safe methods don't modify state.
-2. **Requests with a valid Bearer token** - API clients authenticate with tokens, not cookies. CSRF only matters for cookie-based sessions.
+2. **Requests with a valid Bearer token, or the API key as Bearer** - API clients authenticate with a credential on every call, not cookies. CSRF only matters for cookie-based sessions. The scheme is matched in any case (`bearer`, `BEARER`), but the value must be exact: a Bearer value with spaces around it, or a wrong key, earns no exemption, and the form token is still checked.
 3. **Routes with `.no_csrf`** - the explicit opt-out for server-to-server endpoints (webhooks, payment callbacks) that carry no browser session and so have no cross-site-forgery surface.
 
 `.no_auth` does **not** skip CSRF. It drops the identity requirement (who), not the origin check (did our own form send this). So a public contact or sign-up form marked `.no_auth` still renders `{{ form_token() }}` and stays protected against cross-site posts - a public form can be both open to anonymous visitors and CSRF-safe. Reach for `.no_csrf` only when there is genuinely no browser form behind the write.
@@ -1019,6 +997,10 @@ Tina4::Router.post("/api/login") do |request, response|
   token = Tina4::Auth.get_token(
     { sub: user["id"], email: user["email"], role: user["role"] }
   )
+
+  # New session id first: the id the browser had before signing in
+  # must not open the signed-in session
+  request.session.regenerate
 
   # Store user in session
   request.session["user_id"] = user["id"]
@@ -1154,7 +1136,7 @@ function handleLogin(result) {
 
 #### Token Refresh
 
-Tokens expire based on `TINA4_TOKEN_LIMIT` (default: 60 minutes). The `frond.min.js` frontend library handles token refresh automatically: every response includes a `FreshToken` header with a new token. The client stores it and uses it for the next request.
+Tokens expire after the configured lifetime: `TINA4_TOKEN_EXPIRES_IN`, then the older `TINA4_TOKEN_LIMIT`, then 60 minutes. When a form token in the body authenticates a request, the response hands back that same token in a `FreshToken` header, with the expiry it arrived with, and `frond.min.js` sends it as `Authorization: Bearer` from then on. It isn't re-signed with a new lifetime: to extend a session, call `Tina4::Auth.refresh_token` from your own route.
 
 For custom AJAX code, read the header yourself:
 
@@ -1175,22 +1157,23 @@ if (freshToken) {
 
 Brute-force login attempts. Credential stuffing. API abuse. Rate limiting stops all of them.
 
-Tina4 includes a sliding-window rate limiter that tracks requests per IP address. It activates automatically.
+Tina4 includes a sliding-window rate limiter that tracks requests per client address. Setting `TINA4_RATE_LIMIT` switches it on at boot:
 
 ```bash
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-One hundred requests per sixty seconds per IP. Exceed the limit and the server returns `429 Too Many Requests` with headers telling the client when to retry:
+One hundred requests per sixty seconds per address. Exceed the limit and the server returns `429 Too Many Requests` with headers telling the client when to retry:
 
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
-X-RateLimit-Reset: 45
+X-RateLimit-Reset: 1767225645
+Retry-After: 45
 ```
 
-For login routes, consider a stricter limit:
+The global limiter runs before route matching and the auth gate, so failed sign-ins count. That makes it the limiter for slowing down password guessing. For login routes, you can add a stricter check of your own:
 
 ```ruby
 class LoginRateLimit
@@ -1245,10 +1228,10 @@ Before you deploy, verify:
 - [ ] `TINA4_CORS_ORIGINS` lists your actual domains, not `*`.
 - [ ] `TINA4_CSRF=true` for any browser-facing application (CSRF is off by default).
 - [ ] Login route uses `.no_auth` and validates credentials before issuing tokens.
-- [ ] Session is regenerated after login (prevents session fixation).
+- [ ] Sign-in calls `request.session.regenerate` before storing the user, so the id the browser had before sign-in can't open the signed-in session.
 - [ ] Passwords are hashed with `Tina4::Auth.hash_password()`, never stored in plain text.
 - [ ] File uploads are validated and size-limited (`TINA4_MAX_UPLOAD_SIZE`).
-- [ ] Rate limiting is active on login and registration routes.
+- [ ] `TINA4_RATE_LIMIT` is set, so the global limiter counts every request, failed sign-ins included.
 - [ ] Expired sessions redirect to login with a return URL.
 
 ---

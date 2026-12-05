@@ -572,7 +572,7 @@ The important defaults for development:
 | `TINA4_DATABASE_URL` | `sqlite:///data/app.db` | SQLite database in the `data/` directory |
 | `TINA4_LOG_LEVEL` | `ALL` | All log messages are output |
 | `TINA4_CORS_ORIGINS` | _(empty)_ | No cross-origin browser requests; list your front end's origin to allow it |
-| `TINA4_RATE_LIMIT` | `60` | 60 requests per minute per IP |
+| `TINA4_RATE_LIMIT` | `100` | 100 requests per minute per IP (on by default; `off` switches it off) |
 
 **Log levels** control how much output Tina4 produces:
 
@@ -1210,6 +1210,8 @@ TINA4_PORT=8080
 ```
 
 Or use the CLI flag: `tina4 serve --port 8080`.
+
+Before it binds, the server probes the host it is about to bind (`TINA4_HOST`), so a stale server still holding the port is caught before the real bind. On Windows the port-takeover lookup matches the exact local port: a listener on 5123 no longer counts as holding 512, and neither does a connection whose far end was 512.
 
 ### 6. Changes not reflected
 

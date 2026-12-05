@@ -1061,7 +1061,7 @@ services:
       - "7146:7146"
     environment:
       - TINA4_DEBUG=false
-      - JWT_SECRET=${JWT_SECRET:-change-me-in-production}
+      - TINA4_SECRET=${TINA4_SECRET:?set TINA4_SECRET}
       - TINA4_DATABASE_URL=sqlite:///data/app.db
       - TINA4_CACHE_BACKEND=redis
       - TINA4_CACHE_URL=redis://redis:6379

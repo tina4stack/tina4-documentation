@@ -393,7 +393,7 @@ The timestamp prefix (`20260322120500`) ensures migrations run in order. Each mi
 The `generate middleware` command creates a middleware file with the correct signature.
 
 ```bash
-tina4 generate:middleware rate_limit
+tina4 generate:middleware RateLimit
 ```
 
 ```
@@ -403,22 +403,28 @@ Created src/middleware/rate_limit.rb
 The generated file:
 
 ```ruby
-# Rate limit middleware
-Tina4.middleware do |request, response, next_handler|
-  # Add your middleware logic here
+# RateLimit middleware
+class RateLimit
+  def self.before_rate_limit(request, response)
+    # Runs before the route handler.
+    # Return [request, response] to continue, or
+    # return [request, response.json({ error: "Unauthorized" }, 401)] to block.
+    [request, response]
+  end
 
-  # Continue to the next middleware or route handler
-  next_handler.call(request, response)
-
-  # Or return early to block the request:
-  # response.json({ error: "Rate limit exceeded" }, 429)
+  def self.after_rate_limit(request, response)
+    # Runs after the route handler.
+    [request, response]
+  end
 end
 ```
 
-Reference the middleware in route definitions:
+Pass the class itself in route definitions:
 
 ```ruby
-Tina4::Router.get("/api/data", middleware: ["rate_limit"]) do |request, response|
+require_relative "../middleware/rate_limit"
+
+Tina4::Router.get("/api/data", middleware: [RateLimit]) do |request, response|
   response.json({ data: "protected" })
 end
 ```

@@ -1,5 +1,52 @@
 # Release Notes
 
+## v3.13.170 (2026-12-05) - A token that always expires, and one rule for every credential
+
+Every framework moves to 3.13.170. This release settles how tokens, sessions, sign-in and the rate limiter behave, and makes the four frameworks agree. Read the behaviour changes at the end first: an invalid rate-limit setting now stops the start.
+
+**A token always expires.** A lifetime of 0 passed to `get_token`/`getToken` now means the default lifetime, and so does a negative one, which also logs a warning. The default is `TINA4_TOKEN_EXPIRES_IN`, then the older `TINA4_TOKEN_LIMIT`, then 60 minutes; when both are set, `TINA4_TOKEN_EXPIRES_IN` wins. A setting that isn't a positive whole number gives 60 minutes with one warning. Every helper follows the rule, including `refresh_token`/`refreshToken` and Frond form tokens, and all four frameworks read both settings (ADR-0117; python#390, php#447, ruby#219, nodejs#261).
+
+**A credential that fails is a 401.** A Bearer token that fails verification ends the request with 401, even when a session token or a live SSO session would have let it in. One exception keeps old forms working: a failed token in the body `formToken` field is skipped, and the session authenticates the request. `FreshToken` now hands back the token that was sent, with the expiry it arrived with, instead of re-signing it (ADR-0116).
+
+**The API key opens secured routes, and attaches no user.** `Authorization: Bearer <TINA4_API_KEY>` passes the gate of every secured route in all four frameworks (Node.js and PHP answered 401). No user is attached, so a `role()`/`can()` route answers 403 to it, and the key is read from the Bearer header only. With `TINA4_CSRF` on, a write authenticated by the key isn't asked for a form token; a wrong key earns nothing (ADR-0115; python#387, php#444, ruby#215, nodejs#257).
+
+**A guard outlives the public marker.** A route with a `role()`/`can()` guard that is also marked public (`@noauth()`, `->noAuth()`, `.no_auth`, `.noAuth()`) keeps its guard in either order: no token is a 401 and the wrong role is a 403. The route list and Swagger report it as needing a token. The `Bearer` scheme is read in any case, and a Bearer value with spaces around it no longer exempts a write from the form-token check.
+
+**Sessions:**
+- `TINA4_SESSION_TTL=0` means the session never expires, and its cookie lasts for the browser session. A negative, decimal or text value uses 3600 with one warning (ADR-0027).
+- The cookie is re-sent on every response for a stored session, so it no longer lapses one TTL after the first visit. The expired cookie goes out only when the app calls `destroy()` (ADR-0087).
+- A failed store read keeps the cookie's id, but nothing is written under it and no cookie is sent for the rest of that request (ADR-0021).
+- Behind a TLS-terminating proxy, list it in `TINA4_TRUSTED_PROXIES` (or set `TINA4_SESSION_SECURE=true`). Only a listed proxy's forwarded headers count for the cookie's `Secure` flag, HSTS, the CORS same-origin check and the client address the rate limiter sees.
+- Sign-in examples now call `regenerate()` on the session before storing the user, so the id the browser had before signing in doesn't open the signed-in session. Do the same in your own sign-in routes.
+- A MongoDB session store with credentials logs in through the official driver only (pymongo, ext-mongodb with `mongodb/mongodb`, the `mongo` gem, the `mongodb` package). Without credentials the built-in client still needs nothing, and it now fails loudly on a refused command (ADR-0118).
+
+**The rate limiter says what it does.** In Python, PHP and Ruby, setting `TINA4_RATE_LIMIT` switches the limiter on; Node.js keeps it on by default at 100 requests a minute. `false`, `0`, `no` or `off` switch it off. The policy is read once at startup, health and readiness probes are never counted, and the global limiter runs before routing and the auth gate, so failed sign-ins count. PHP keeps its counts in the shared cache or a locked file, so they outlive the request; Python, Ruby and Node.js still count per process (python#389, php#448, ruby#217, nodejs#259).
+
+**SSO:**
+- Introspection mode (the default) checks the ID token's `iss`, `aud`/`azp`, `exp`, `iat`, `sub` and `nonce`, as `jwks` mode does, and `iat` is required in both.
+- `TINA4_SSO_CLOCK_SKEW` is at most 300 and `TINA4_SSO_JWKS_MAX_AGE` at most 86400, in plain digits; anything else fails configuration with an error naming the setting.
+- An unreachable provider no longer stops the app: it logs one warning and serves, ordinary routes never contact the provider, and the SSO routes answer `503 SSO_PROVIDER_UNAVAILABLE`, trying again at most once a minute. A wrong discovery document still stops the start.
+- `POST /auth/logout` is public and always ends the local session (ADR-0114; python#388, php#445, ruby#216, nodejs#258, python#394, php#452, ruby#223, nodejs#265).
+
+**Requests and responses:**
+- `request.path` is the path the router matches, decoded once with `%2F` and `%25` kept; the raw path (`raw_path`, `rawPath`) is the path as sent.
+- When the auth gate refuses a request, the route's own after-hooks don't run, and the app-wide ones do.
+- A status set with `status()` is kept by a body helper called without one.
+- An `Api` client built without a base URL sends its Authorization header to the URL each call names.
+- A cached response never outlives its own `max-age` (python#392, php#449, ruby#220, nodejs#262).
+
+**Windows.** Port takeover matches the exact port, and the boot port probe binds the server's own host without listening, so a stale server is seen and a free port isn't refused. The full suite of every framework now runs on Windows against the shared lab services (python#395, php#450, ruby#221, nodejs#263).
+
+**Behaviour that changed.** Check these before you upgrade:
+- A `TINA4_RATE_LIMIT` or `TINA4_RATE_WINDOW` that isn't a positive whole number stops the start (PHP under PHP-FPM, Apache or `php -S` answers 500).
+- If your app ever minted tokens with a lifetime of 0, those tokens never expire: rotate `TINA4_SECRET`.
+- Behind a TLS proxy, set `TINA4_TRUSTED_PROXIES` or `TINA4_SESSION_SECURE=true`, or the session cookie loses its `Secure` flag.
+- A MongoDB session store with credentials needs the official driver installed.
+- Ruby: the API key no longer sets `request.user`; check `env["tina4.auth_api_key"]` instead.
+- `TINA4_SESSION_TTL=0` means the session never expires, with a cookie that lasts for the browser session.
+
+Every fix is held down by a real, no-mock test, each one seen to fail without the fix.
+
 ## v3.13.169 (2026-12-02) - A server that keeps serving, and a database URL that means what it says
 
 This is a security release with three advisories fixed, and every framework moves to 3.13.169. Read the breaking changes first: two of them can stop an app that used to start.

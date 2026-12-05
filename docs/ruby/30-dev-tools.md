@@ -4,7 +4,7 @@
 
 2am. Production monitoring pings you. A 500 error on the checkout endpoint. You open the dev dashboard. Find the failing request in the request inspector. Full stack trace with source code context. Line 47 of `src/routes/checkout.rb` -- a nil reference on the shipping address because the user skipped the form. Add a nil check. Push the fix. Go back to sleep. 30 seconds.
 
-Tina4's dev tools are not an afterthought. They ship with the framework from day one. Set `TINA4_DEBUG=true` and you get a full development dashboard, an error overlay with source code, live reload, a request inspector with replay, a SQL query runner, a queue monitor, system info, and a gallery of ready-to-use code examples -- all without installing a single extra gem.
+Tina4's dev tools are not an afterthought. They ship with the framework from day one. Set `TINA4_DEBUG=true` and you get a full development dashboard, an error overlay with source code, live reload, a request inspector with replay, a SQL query runner, a queue monitor, and system info -- all without installing a single extra gem.
 
 ---
 
@@ -128,24 +128,30 @@ When `TINA4_DEBUG=false`, the error overlay is disabled. Users see a clean error
 
 ---
 
-## 6. The Gallery
+## 6. Demos
 
-The gallery is a collection of ready-to-use code examples built into the dev dashboard. Each gallery item includes:
+Tina4 ships no demo code. The runnable demos live in their own repository,
+[tina4stack/tina4-demos](https://github.com/tina4stack/tina4-demos), under `ruby/`: `auth`, `database`,
+`error-overlay`, `orm`, `queue`, `rest-api` and `templates`, the same seven in every framework. Each
+one is a standalone app with its own README. The dev dashboard and the debug landing page link to
+them; they download nothing and deploy nothing into your project.
 
-- A description of what it does
-- The complete source code (routes, templates, models)
-- A "Try It" button that installs the example into your project
+Get one demo with a sparse checkout:
 
-Available gallery items:
+```bash
+git clone --filter=blob:none --sparse https://github.com/tina4stack/tina4-demos.git
+cd tina4-demos
+git sparse-checkout set ruby/auth
+cd ruby/auth
+cp .env.example .env
+```
 
-- **JWT Authentication** -- Complete login/register flow with token management
-- **CRUD API** -- Full REST API with ORM model
-- **File Upload** -- Multipart form handling with file storage
-- **WebSocket Chat** -- Real-time chat with rooms
-- **Email Contact Form** -- Form with Messenger integration
-- **Dashboard Template** -- Admin dashboard with tina4css
+Then install it and run `tina4 serve`, as its README says.
 
-Click "Try It" on any gallery item. Tina4 creates the necessary files in your project. Modify them to fit your needs.
+Up to 3.13.170 these demos came bundled with the framework as the dashboard's "gallery", with a
+"Try It" button that copied a demo into `src/`. That is gone from 3.13.171: demo code inside a
+framework package can end up deployed in an application. If you deployed a gallery demo into
+`src/`, delete it.
 
 ---
 
