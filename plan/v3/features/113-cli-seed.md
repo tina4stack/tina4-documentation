@@ -10,7 +10,7 @@
   `cli/__init__.py:3263` `seed`; PHP `bin/tina4php:1401` `case 'seed'`; Node `bin.ts:405` `seed`; Ruby
   `lib/tina4/cli.rb` seed entry).
 - Dependencies: `detect::detect_language`, the framework CLI, the seeder engine.
-- Dependants: developers populating a dev database; demo/gallery setup.
+- Dependants: developers populating a dev database; demo setup (the demos live in tina4stack/tina4-demos, ADR-0120).
 - Existing ADRs: none dedicated.
 
 - Catalog phase: CLI (delegated to the framework CLI)

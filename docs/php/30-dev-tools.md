@@ -266,57 +266,30 @@ This disables the browser-side reload while keeping `TINA4_DEBUG=true` for the r
 
 ---
 
-## 9. Gallery -- Interactive Examples
+## 9. Demos
 
-The dev dashboard includes a Gallery section where you can deploy interactive code examples. This is useful for:
+Tina4 ships no demo code. The runnable demos live in their own repository,
+[tina4stack/tina4-demos](https://github.com/tina4stack/tina4-demos), under `php/`: `auth`, `database`,
+`error-overlay`, `orm`, `queue`, `rest-api` and `templates`, the same seven in every framework. Each
+one is a standalone app with its own README. The dev dashboard and the debug landing page link to
+them; they download nothing and deploy nothing into your project.
 
-- Demonstrating API endpoints to team members
-- Creating runnable documentation
-- Prototyping features quickly
+Get one demo with a sparse checkout:
 
-### Creating a Gallery Entry
-
-Create a file in `src/gallery/`:
-
-```php
-<?php
-// src/gallery/product-search.php
-// title: Product Search
-// description: Search products by name and category
-
-use Tina4\Router;
-
-Router::get("/gallery/product-search", function ($request, $response) {
-    $q = $request->query["q"] ?? "";
-    $category = $request->query["category"] ?? "";
-
-    $product = new Product();
-    $conditions = [];
-    $params = [];
-
-    if (!empty($q)) {
-        $conditions[] = "name LIKE :q";
-        $params["q"] = "%" . $q . "%";
-    }
-
-    if (!empty($category)) {
-        $conditions[] = "category = :category";
-        $params["category"] = $category;
-    }
-
-    $filter = !empty($conditions) ? implode(" AND ", $conditions) : "";
-    $results = $product->select("*", $filter, $params, "name ASC");
-
-    return $response->json([
-        "query" => $q,
-        "category" => $category,
-        "results" => array_map(fn($p) => $p->toArray(), $results),
-        "count" => count($results)
-    ]);
-});
+```bash
+git clone --filter=blob:none --sparse https://github.com/tina4stack/tina4-demos.git
+cd tina4-demos
+git sparse-checkout set php/auth
+cd php/auth
+cp .env.example .env
 ```
 
-The comments at the top (`// title:` and `// description:`) are parsed by the gallery and shown in the dashboard. Navigate to the Gallery tab to see all your interactive examples, with a "Try It" button that opens the endpoint in a new tab.
+Then install it and run `tina4 serve`, as its README says.
+
+Up to 3.13.170 these demos came bundled with the framework as the dashboard's "gallery", with a
+"Try It" button that copied a demo into `src/`. That is gone from 3.13.171: demo code inside a
+framework package can end up deployed in an application. If you deployed a gallery demo into
+`src/`, delete it.
 
 ---
 

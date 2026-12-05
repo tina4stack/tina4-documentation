@@ -278,3 +278,22 @@ Standing rule: when the frameworks differ and no ADR or owner decision settles i
 - Passwords, JSON bodies, time claims (64) - the stored iteration count is ASCII digits, 1 to 5,000,000,
   enforced in hash and check; a JSON body holding a lone surrogate is malformed; token time claims compare as
   numbers with no integer wrap, and a non-finite value is a 401. ADR-0079 note (2026-12-05).
+
+## 2026-12-05 - Demos leave the frameworks (ADR-0120)
+
+- Demos (gallery) - DECIDED 2026-12-05: "demos should maybe be removed out of the repos and put in
+  their own repo with a readme.md under demos with instructions to download", then "Just one with
+  subfolders for each framework". Principle, in the owner's terms: Tina4 frameworks do not ship demo
+  code; demo code inside a framework package can end up deployed in applications and can be a
+  detriment to security. Target 3.13.171: the four frameworks drop the bundled gallery, its
+  dev-admin list/deploy, the landing-page cards and deploy script, and PHP `Router::galleryRoutes()`
+  with its gate and Swagger special cases. Each framework gets `demos/README.md`; the dashboard and
+  landing page show links only. The demos live in tina4stack/tina4-demos (`python/`, `php/`, `ruby/`,
+  `nodejs/`). CLI: no new command, README instructions only.
+- Demo key (auth demo) - DECIDED 2026-12-05, option 2: the Auth demo signs with its own fixed key
+  `tina4-gallery-demo-key-not-a-secret` (HS256, with an expiry), never TINA4_SECRET; its tokens open no
+  application route. No demo route is open unless the demo needs it, and then only in debug, said in
+  its README.
+- Release consistency - DECIDED 2026-12-05: "When a new version is released the demos need to be
+  checked for consistency." The tina4-demos `Demos` workflow runs with the released version after the
+  registries confirm it, and must be green before the release is announced (Releasing page).

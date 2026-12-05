@@ -11,7 +11,7 @@
   `cli/__init__.py:3269` `generate` with `GENERATORS`, plus `_gen_*` handlers; Node `bin.ts:399`; PHP
   `bin/tina4php:1442`; Ruby `lib/tina4/cli.rb`).
 - Dependencies: `detect::detect_language`, the framework CLI, the per-framework scaffold templates.
-- Dependants: developers scaffolding resources; the gallery/AutoCrud flows.
+- Dependants: developers scaffolding resources; the AutoCrud flows (the gallery left the frameworks in 3.13.171, ADR-0120).
 
 - Catalog phase: CLI (delegated to the framework CLI)
 

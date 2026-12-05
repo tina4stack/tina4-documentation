@@ -123,7 +123,7 @@ from this file so they cannot drift into three different numbers again). Compani
 | 61 | AI context scaffolding | Installs context for 7 AI tools | Y | Y | Y | Y |
 | 62 | DI container | Transient + singleton registrations | Y | Y | Y | Y |
 | 63 | `.env` loader + env helpers | Precedence-correct env loading | Y | Y | Y | Y |
-| 64 | Gallery (interactive examples) | 7 live examples at `/__dev/` | Y | Y | Y | Y |
+| 64 | Demos (formerly the Gallery) | Removed from the frameworks in 3.13.171 (ADR-0120); the 7 demos live in tina4stack/tina4-demos, the dashboard links to them | links | links | links | links |
 | 65 | Plan / ProjectIndex / Feedback | In-dashboard AI developer surface | Y | Y | Y | Y |
 
 ## Security and request handling (Section B, 13)

@@ -25,6 +25,7 @@ the framework number so `curl ... | sh` always pulls the skills from a tested ta
 3. Open the release pull request, get the checks green, merge.
 4. Sign what must be signed.
 5. Tag. The tag publishes.
+6. For a framework release, check the demos against it (below) before announcing.
 
 Signing comes last because bumping a signed installer breaks its signature;
 tagging comes after signing because the tag must point at the signed commit.
@@ -48,6 +49,24 @@ refuses the release if any gated file still carries the old number.
 
 Run order: bump, guard, CHANGELOG entry, pull request to `v3`, green, merge, then
 tag `3.13.NNN` on all four.
+
+### Check the demos before announcing
+
+The runnable demos live in [tina4stack/tina4-demos](https://github.com/tina4stack/tina4-demos),
+not in the frameworks (ADR-0120). Its `Demos` workflow installs each framework from PyPI,
+Packagist, RubyGems and npm, boots every demo, and runs the shared smoke checks, including the
+Auth demo's rule that its token opens no application route.
+
+After the registries confirm a release, run the tina4-demos consistency workflow with that
+version. It must be green before the release is announced. A red result is fixed in
+tina4-demos, or in the framework, before announcing.
+
+```bash
+gh workflow run demos.yml -R tina4stack/tina4-demos -f version=3.13.NNN
+gh run watch -R tina4stack/tina4-demos $(gh run list -R tina4stack/tina4-demos --workflow demos.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+```
+
+Or in the browser: **Actions > Demos > Run workflow**, with `version` set to the release.
 
 ## Command-line tool (3.8.x)
 
