@@ -13,8 +13,8 @@ Contract: `fixtures/http_hardening_contract.json` v2, invariant `route-body-limi
 - [ ] After all four merge: add the four suites to the invariant, re-run the auditor, CONTRACT-MAP to 9 proven
 
 ## Tests (written first, real servers, no mocks)
-- [ ] the 10 `route-body-limit` cases in each framework's suite, on every server that framework ships
-- [ ] each new test proven by mutation (the server ignores the route's value; the before-read check removed; the 413 names the wrong cap)
+- [x] the 10 `route-body-limit` cases in each framework's suite, on every server that framework ships
+- [x] each new test proven by mutation (the server ignores the route's value; the before-read check removed; the 413 names the wrong cap)
 
 ## Bugs
 - [x] Python: `@max_body_size` above two stacked route decorators reached only the last route (review of #360)
