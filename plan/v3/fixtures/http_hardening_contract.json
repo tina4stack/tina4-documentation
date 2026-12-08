@@ -29,9 +29,11 @@
     "Shared suite names: Python tests/test_http_hardening_contract.py, PHP",
     "tests/HttpHardeningContractTest.php, Ruby spec/http_hardening_contract_spec.rb,",
     "Node test/httpHardeningContract.test.ts. A framework adds itself to 'suites' in",
-    "the change that makes its suite carry every case of that invariant."
+    "the change that makes its suite carry every case of that invariant.",
+    "",
+    "Version 2 (2026-12-07, ADR-0121): a route may set its own body limit, and a 413 over a route's own limit names 'the route's max_body_size' instead of TINA4_MAX_UPLOAD_SIZE. Invariant route-body-limit."
   ],
-  "version": 1,
+  "version": 2,
   "decided": "2026-09-24",
   "feature": "30 / 44 - Response headers refuse CR, LF and NUL; built-in servers enforce the upload cap before reading the body",
   "messages": {
@@ -63,9 +65,14 @@
       "body": "{\"error\":\"Invalid Transfer-Encoding\"}"
     },
     {
-      "cause": "declared or running body past TINA4_MAX_UPLOAD_SIZE",
+      "cause": "declared or running body past TINA4_MAX_UPLOAD_SIZE, on a route with no limit of its own or a path that matches no route",
       "status": 413,
       "body": "{\"error\":\"Request body (<bytes> bytes) exceeds TINA4_MAX_UPLOAD_SIZE (<limit> bytes)\"}"
+    },
+    {
+      "cause": "declared or running body past the matched route's own limit (ADR-0121)",
+      "status": 413,
+      "body": "{\"error\":\"Request body (<bytes> bytes) exceeds the route's max_body_size (<limit> bytes)\"}"
     },
     {
       "cause": "partial request silent for TINA4_REQUEST_TIMEOUT",
@@ -218,6 +225,25 @@
       },
       "cases": [
         "the asgi path refuses an unsafe header with the same answer"
+      ]
+    },
+    {
+      "id": "route-body-limit",
+      "adr": "ADR-0121",
+      "rule": "A route may declare its own body limit in bytes (Python max_body_size, PHP maxBodySize, Ruby max_body_size, Node maxBodySize), on every declaration form that can set noAuth. It replaces TINA4_MAX_UPLOAD_SIZE on that route, up or down; a route without one and an unmatched path keep the global cap. The route is matched with the dispatcher's method and raw path. A declared length over it is refused before a body byte is read, a chunked body is counted against it as it arrives, and the 413 has the transport shape with the body naming the route's max_body_size. A value that is not a whole number of zero or more is refused at registration. A decorator or attribute reaches every route of its handler.",
+      "why": "One global cap meant an app taking large uploads had to let every route buffer them. Mutation: make the server ignore the route's value and the raised-limit case goes red; drop the declared-length check and the before-read case goes red.",
+      "suites": {},
+      "cases": [
+        "a route without a limit refuses a body over the global limit",
+        "a route without a limit serves a body under the global limit",
+        "a route with a raised limit accepts a body over the global limit",
+        "a route refuses a declared body over its own limit before reading it",
+        "a route can lower the limit below the global limit",
+        "a chunked body is counted against the route limit",
+        "an unmatched path keeps the global limit",
+        "the 413 over a route limit names the route's max_body_size",
+        "every route declaration form can set the limit",
+        "an invalid limit is refused at registration"
       ]
     }
   ],
