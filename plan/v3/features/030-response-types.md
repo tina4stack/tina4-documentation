@@ -304,7 +304,7 @@ The normal handler-return/callable decision is ordered:
 | Native value | Result |
 | --- | --- |
 | Response builder | use it unchanged |
-| null / no return | status 204, no representation |
+| null / no return | the response as the handler left it; 204 only if the handler never touched it (owner amendment 2026-12-08) |
 | map/object, list/tuple, ORM, DatabaseResult | strict JSON |
 | boolean or finite safe number | strict JSON scalar |
 | Unicode string | UTF-8 text/plain |
@@ -316,7 +316,7 @@ There is no markup sniff. `"<h1>name</h1>"` is text unless the engineer calls
 `html()`. There is no integer-as-status shortcut; call `status(404)` or return a
 response with 404. Explicit methods always win over automatic selection.
 
-Automatic null means 204. Explicit `json(null)` means HTTP 200 with body `null`.
+Automatic null means 204 when the handler never touched the response, and the response as left otherwise. Explicit `json(null)` means HTTP 200 with body `null`.
 This distinction lets an engineer return JSON null intentionally without making
 an omitted handler result look like a JSON document.
 
@@ -422,6 +422,12 @@ Normalize recursively before generation:
    language's Tina4 interface) may produce a value, then recurses;
 8. revisiting a container/object identity is a cycle error;
 9. every unsupported value is an error, never `str()`/`toString()`/`{}`.
+10. **Owner amendment 2026-12-08:** a datetime, date or time is ISO 8601 (`T`, an
+    offset only when zoned, `Z` for UTC, a fraction only when non-zero with trailing
+    zeros trimmed); bytes inside a structure are base64; a UUID is its canonical
+    lower-case string; a Decimal is its exact string; a set is an error. The ORM's
+    `to_json()` uses the same rule. Cases: `response_types_contract.json`
+    `json-types-match-orm-to-json`.
 
 The future-language implementation should expose one internal
 `to_response_data` protocol even when public idiomatic aliases differ. ORM and
