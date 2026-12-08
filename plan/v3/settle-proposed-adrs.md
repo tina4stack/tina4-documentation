@@ -22,7 +22,8 @@ four frameworks, each with its contract fixture written first.
 - [x] ADR-0119 accepted, amended: a page that issues the CSRF cookie is never cached
 
 ## Build (fixture first, then Python, PHP, Ruby, Node; real servers, zero skips, mutation-proved)
-- [ ] ADR-0050 `response_types_contract.json`, then the four ports (largest; HTML sniffing
+- [x] ADR-0050 `response_types_contract.json` written (10 invariants, 63 structured cases)
+- [ ] ADR-0050 the four ports (largest; HTML sniffing
       stops, strict JSON, one buffered builder, Node/PHP stop writing on call, Ruby drops
       `csv`/`add_cors_headers`, streamed `file()`)
 - [ ] ADR-0045 `middleware_contract.json`; after-hook table in all four
