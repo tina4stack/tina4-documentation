@@ -56,7 +56,7 @@ Conventions:
 | ADR-0034 | [A test never asserts on a server-global metric](decisions/ADR-0034.md) | Accepted |
 | ADR-0035 | [Tina4 supplies the uniform spelling on both providers; it does not delete it](decisions/ADR-0035.md) | Accepted |
 | ADR-0036 | [find() is deferred, and there is one sort contract](decisions/ADR-0036.md) | Accepted |
-| ADR-0037 | [The no-skip gate is a deny-list, not a two-axis allow-list](decisions/ADR-0037.md) | Proposed |
+| ADR-0037 | [The no-skip gate is a deny-list, not a two-axis allow-list](decisions/ADR-0037.md) | Superseded by ADR-0069 |
 | ADR-0038 | [One canonical TINA4_TEST_* set, enforced by a gate](decisions/ADR-0038.md) | Accepted |
 | ADR-0039 | [Defend, report, then replace. Never fork a dependency.](decisions/ADR-0039.md) | Accepted |
 | ADR-0040 | [Ruby's file queue adopts the canonical store layout](decisions/ADR-0040.md) | Accepted |
@@ -64,13 +64,13 @@ Conventions:
 | ADR-0042 | [The messenger uid is the IMAP UID, never a sequence number](decisions/ADR-0042.md) | Accepted |
 | ADR-0043 | [The paginate envelope is seven snake_case keys, derived from the query](decisions/ADR-0043.md) | Accepted |
 | ADR-0044 | [Batch and first-row execution are adapter primitives](decisions/ADR-0044.md) | Accepted |
-| ADR-0045 | [Middleware before/after hooks use phase-specific result tables](decisions/ADR-0045.md) (supersedes ADR-0014 clause) | Proposed |
-| ADR-0046 | [Health owns a system-route tier, monotonic uptime and readiness](decisions/ADR-0046.md) (supersedes ADR-0016 clauses) | Proposed |
-| ADR-0047 | [Graceful shutdown: six-state machine, bounded drain + cleanup reserve](decisions/ADR-0047.md) (supersedes ADR-0017 clauses) | Proposed |
-| ADR-0048 | [CORS wildcard-credentials fails startup; per-origin warnings bounded](decisions/ADR-0048.md) (supersedes ADR-0018 clauses) | Proposed |
-| ADR-0049 | [Rate limiting on by default, token bucket, canonical-IP keyed](decisions/ADR-0049.md) (supersedes ADR-0019 clauses) | Proposed |
-| ADR-0050 | [One buffered response, strict recursive JSON, explicit representation types](decisions/ADR-0050.md) (supersedes ADR-0019 clauses) | Proposed |
-| ADR-0051 | [Systemic ORM row-cap: unbounded reads, pagination the only limiter](decisions/ADR-0051.md) (net-new; consolidates Features 5/21/22/23/24 row-cap clauses) | Proposed |
+| ADR-0045 | [Middleware before/after hooks use phase-specific result tables](decisions/ADR-0045.md) (supersedes ADR-0014 clause) | Accepted |
+| ADR-0046 | [Health owns a system-route tier, monotonic uptime and readiness](decisions/ADR-0046.md) (supersedes ADR-0016 clauses) | Accepted |
+| ADR-0047 | [Graceful shutdown: six-state machine, bounded drain + cleanup reserve](decisions/ADR-0047.md) (supersedes ADR-0017 clauses) | Accepted |
+| ADR-0048 | [CORS wildcard-credentials fails startup; per-origin warnings bounded](decisions/ADR-0048.md) (supersedes ADR-0018 clauses) | Accepted |
+| ADR-0049 | [Rate limiting on by default, token bucket, canonical-IP keyed](decisions/ADR-0049.md) (supersedes ADR-0019 clauses) | Accepted |
+| ADR-0050 | [One buffered response, strict recursive JSON, explicit representation types](decisions/ADR-0050.md) (supersedes ADR-0019 clauses; amended 2026-12-08) | Accepted |
+| ADR-0051 | [Systemic ORM row-cap: unbounded reads, pagination the only limiter](decisions/ADR-0051.md) (net-new; consolidates Features 5/21/22/23/24 row-cap clauses) | Rejected (cap of 100 stands) |
 | ADR-0052 | [Frond extension registration scope follows the call target](decisions/ADR-0052.md) (resolves Feature 56 EX-DEC-01) | Accepted |
 | ADR-0053 | [One zero-dependency app-facing AI client contract](decisions/ADR-0053.md) (resolves Feature 135) | Accepted |
 | ADR-0054 | [Frameworks consume metrics; the native CLI owns metrics](decisions/ADR-0054.md) (completes ADR-0002) | Accepted |
@@ -81,9 +81,9 @@ Conventions:
 | ADR-0059 | [Graph databases are one URL-selected data layer, shaped exactly like Database](decisions/ADR-0059.md) (introduces Feature 139) | Accepted |
 | ADR-0060 | [Streaming events, multimodal input, and reusable Api.stream primitives](decisions/ADR-0060.md) (introduces Feature 140) | Accepted |
 | ADR-0061 | [The tool loop closes: tools sent, tool_result returned](decisions/ADR-0061.md) (introduces Feature 141) | Accepted |
-| ADR-0062 | [Agent-experience contract: import-hint fallback and generate-resolution transparency](decisions/ADR-0062.md) (agent experience) | Proposed |
-| ADR-0063 | [Scaffolding envelope v1.1: edit-hints, next-steps and surfaced test_paths](decisions/ADR-0063.md) (scaffolding) | Proposed |
-| ADR-0064 | [ORM read queries return a uniform ModelCollection carrying the total](decisions/ADR-0064.md) (ORM reads) | Proposed |
+| ADR-0062 | [Agent-experience contract: import-hint fallback and generate-resolution transparency](decisions/ADR-0062.md) (agent experience) | Accepted |
+| ADR-0063 | [Scaffolding envelope v1.1: edit-hints, next-steps and surfaced test_paths](decisions/ADR-0063.md) (scaffolding) | Accepted |
+| ADR-0064 | [ORM read queries return a uniform ModelCollection carrying the total](decisions/ADR-0064.md) (ORM reads) | Accepted |
 | ADR-0065 | [Database statement semantics: what a write is, fetch and execute of it, which ? is a placeholder](decisions/ADR-0065.md) (tina4-python #133, #138; fixture `statement_semantics_contract.json`) | Accepted |
 | ADR-0066 | [Security headers on every response and entry point; CORS same-origin clarification](decisions/ADR-0066.md) (clarifies ADR-0048; tina4-python #134-#137, #139; fixtures `securityheaders_contract.json`, `cors_contract.json`) | Accepted |
 | ADR-0067 | [Database drivers and optional servers are application dependencies, never framework runtime dependencies](decisions/ADR-0067.md) (Node optional peers, Ruby sqlite3 in the scaffold Gemfile, Puma opt-in) | Accepted |
@@ -115,7 +115,7 @@ Conventions:
 | ADR-0094 | [`Crud.to_crud` is a frontend over AutoCrud, rendered from overridable Frond templates](decisions/ADR-0094.md) (decision 7 amended 2026-12-05, owner decision: opt-in `secure_reads`/`secureReads` on `register`/`discover` makes the list and get-by-id routes require a token and shows them secured in route lists and Swagger; default stays public; fixture `autocrud_contract.json`) | Accepted |
 | ADR-0095 | [Startup auto-migration holds a cross-process lock, so concurrent boots apply each migration exactly once](decisions/ADR-0095.md) (tina4-php#277; per-engine advisory lock + OS file-lock fallback held for the whole run; proven by a real multi-process test per framework, not a static fixture; cross-HOST file-lock engines still want TINA4_AUTO_MIGRATE=false) | Accepted |
 | ADR-0096 | [The dev-admin peer gate exempts the static toolbar assets, gains a raw-peer opt-in, and never injects a toolbar it would refuse](decisions/ADR-0096.md) (tina4-php#279; TINA4_DEV_ALLOWED_PEERS raw-peer IP/CIDR allow-list, toolbar.css/.js ungated, no inject for a refused viewer; refines ADR-0078/0082 without relaxing the gate) | Accepted |
-| ADR-0097 | [Zero dependency governs WASM adoption — browser-side yes, a backend runtime no by default, the parity engine behind a spike](decisions/ADR-0097.md) (COOP shipped + a TINA4_COEP opt-in for crossOriginIsolated; the Rust client may target wasm32 for its pure analysers; a WASM-as-single-impl parity engine breaks zero-dep in py/php/ruby, so it is a go/no-go spike, not a commitment; plan at WASM-PLAN.md) | Proposed |
+| ADR-0097 | [Zero dependency governs WASM adoption — browser-side yes, a backend runtime no by default, the parity engine behind a spike](decisions/ADR-0097.md) (COOP shipped + a TINA4_COEP opt-in for crossOriginIsolated; the Rust client may target wasm32 for its pure analysers; a WASM-as-single-impl parity engine breaks zero-dep in py/php/ruby, so it is a go/no-go spike, not a commitment; plan at WASM-PLAN.md) | Accepted |
 | ADR-0098 | [Spec-Driven Development — a per-feature spec is the source of truth, mapped 1:1 to its contract fixture](decisions/ADR-0098.md) (specs/NNN-<feature>.md carries intent + AC-N acceptance criteria + non-goals + tasks; each AC maps to fixture cases and every case is claimed by an AC, gated by scripts/audit-spec-coverage.py; sits on top of the ADR/fixture backbone, adopted per feature, retires MASTER-SPEC.md; the skills carry the discipline; the spec layer under T4DD, ADR-0099) | Accepted |
 | ADR-0099 | [Tina4-Driven Development (T4DD) — plan-driven development; the plan is the spine, spec/ADR/fixture/task plan are its layers](decisions/ADR-0099.md) (names what Tina4 already does, in Tina4's own name with "plan-driven" as the subtitle: no work off-plan, four layers under plan/ each with its own existing gate - ADR for why, spec/SDD for what, contract fixture for executable proof, task plan for tracking; adds NO new gate, enforcement is the sum of the layer gates; SDD unchanged beneath it; plan-first by design, the honest answer to "isn't this agile?") | Accepted |
 | ADR-0100 | [The CSP nonce is not injected into a directive the app opted into `'unsafe-inline'`](decisions/ADR-0100.md) (refines ADR-0088; a present-or-default-derived script-src/style-src carrying `'unsafe-inline'` gets no nonce so a user-set TINA4_CSP is no longer silently broken; strict default still nonced; fixture `securityheaders_contract.json` invariant `csp-nonce-respects-unsafe-inline`, all four, mutation-proved; tina4-php#330, regression since 3.13.143) | Accepted |
@@ -137,7 +137,7 @@ Conventions:
 | ADR-0116 | [A credential that is presented and fails is a 401, and FreshToken hands back the same token](decisions/ADR-0116.md) (decided by owner 2026-12-04; extends ADR-0079 s1.3/s1.4; the one carve-out is a failed token in the body `formToken` slot; a failed Bearer next to a live SSO session is a 401; fixture `auth_token_contract.json`) | Accepted |
 | ADR-0117 | [Token lifetimes: 0 or less means the configured default, every token carries exp, and one setting order](decisions/ADR-0117.md) (decided by owner 2026-12-04; settles Feature 064 EX-01 and EN-01; `TINA4_TOKEN_EXPIRES_IN`, then `TINA4_TOKEN_LIMIT`, then 60, a bad value gives 60 and a warning; amends ADR-0079 s5.3 wording; fixture `auth_token_contract.json`) | Accepted |
 | ADR-0118 | [The Mongo session store checks every reply, and a server with credentials needs the official driver](decisions/ADR-0118.md) (decided by maintainer (main session) 2026-12-05, owner may override; built-in clients check `ok` and fail loudly; credentials require pymongo / mongo gem / mongodb npm / ext-mongodb + mongodb/mongodb, absence is an error naming the package; no hand-rolled SCRAM; `session_contract.json` `a-backend-failure-is-loud-then-degrades`, owed `mongo-store-checks-replies-and-needs-the-driver-for-credentials`) | Accepted |
-| ADR-0119 | [An anonymous form token is bound to a signed CSRF cookie and stores no session](decisions/ADR-0119.md) (maintainer (main session) 2026-12-05, owner may override; the Django model, backlog; for 3.13.170 anonymous form pages keep storing a session and that is documented) | Proposed |
+| ADR-0119 | [An anonymous form token is bound to a signed CSRF cookie and stores no session](decisions/ADR-0119.md) (maintainer (main session) 2026-12-05, owner may override; the Django model, backlog; for 3.13.170 anonymous form pages keep storing a session and that is documented) | Accepted |
 | ADR-0120 | [Tina4 frameworks ship no demo code; the demos live in tina4stack/tina4-demos](decisions/ADR-0120.md) (owner decision 2026-12-05, 3.13.171; demo code in a framework package can end up deployed in applications; supersedes ADR-0078's PHP gallery item; no gallery special case in the gate; one demos repo with a folder per framework, the demo-key and no-open-route rules, a consistency workflow run against every release; amends `landing_page_contract.json` v2) | Accepted |
 | ADR-0121 | [A route can set its own request body limit](decisions/ADR-0121.md) (owner decision 2026-12-07, from the review of tina4-python#360; the route's value replaces `TINA4_MAX_UPLOAD_SIZE` on that route, up or down, matched the way the dispatcher matches, enforced where the global cap is; a second 413 wording naming the route's max_body_size; applied before the auth gate, documented; amends `http_hardening_contract.json` v2, invariant `route-body-limit` owed until each port lands) | Accepted |
 
@@ -179,7 +179,7 @@ earlier files carry an inline note at the changed clause.
 | --- | --- | --- |
 | ADR-0114 addendum 2026-12-05 | point 6 and point 5 settings get ceilings (300 s, 86400 s, ASCII digits); ADR-0056 discovery no longer stops boot when the provider is unreachable | discovery-driven configuration; a wrong discovery document still fails boot; logout local-first |
 | ADR-0118 | the scope of session_contract `zero-dependency-fallback-in-every-framework` for Mongo: the zero-dependency client covers a server without credentials; with credentials the official driver is required, in all four | the zero-dependency default and its parity across the four |
-| ADR-0119 (Proposed) | would replace session binding for anonymous form tokens (CSRF-DEC-02) with a signed CSRF cookie | session binding when a session exists; form token purpose (ADR-0079 s1) |
+| ADR-0119 | replaces session binding for anonymous form tokens (CSRF-DEC-02) with a signed CSRF cookie | session binding when a session exists; form token purpose (ADR-0079 s1) |
 | ADR-0079 note 2026-12-05 | adds bounds and parsing rules for the stored iteration count, JSON bodies with lone surrogates, and numeric time-claim comparison | every ADR-0079 and ADR-0021 s4/s5 rule |
 
 ### 3.13.171 owner decisions (2026-12-05)

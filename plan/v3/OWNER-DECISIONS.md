@@ -274,7 +274,7 @@ Standing rule: when the frameworks differ and no ADR or owner decision settles i
 - Mongo session store (65) - the built-in clients check `ok` and fail loudly; with credentials the official
   driver is required and its absence is an error naming the package; no hand-rolled SCRAM. ADR-0118.
 - Anonymous form pages (37, 65) - for 3.13.170 they keep storing a session, documented; the signed-CSRF-cookie
-  design (Django model) is ADR-0119, Proposed.
+  design (Django model) is ADR-0119, accepted 2026-12-08 for the next 3.13 release.
 - Passwords, JSON bodies, time claims (64) - the stored iteration count is ASCII digits, 1 to 5,000,000,
   enforced in hash and check; a JSON body holding a lone surrogate is malformed; token time claims compare as
   numbers with no integer wrap, and a non-finite value is a 401. ADR-0079 note (2026-12-05).
