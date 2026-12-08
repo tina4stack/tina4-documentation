@@ -775,6 +775,44 @@ TINA4_MAX_UPLOAD_SIZE=52428800
 
 This sets the limit to 50 MB.
 
+### A Limit for One Route
+
+The global cap has to be as big as the largest upload your app takes, so one upload route would otherwise let every JSON endpoint buffer that much. A route can carry its own limit instead, in bytes. It replaces `TINA4_MAX_UPLOAD_SIZE` on that route only, up or down:
+
+```php
+Router::post("/api/files", function ($request, $response) {
+    return $response(["bytes" => strlen($request->rawBody)]);
+})->noAuth()->maxBodySize(150 * 1024 * 1024);
+
+Router::post("/api/ping", function ($request, $response) {
+    return $response(["ok" => true]);
+})->noAuth()->maxBodySize(1024);
+```
+
+A handler can declare it in its docblock instead, beside `@noauth`, and that works for file-based route closures too:
+
+```php
+/**
+ * @noauth
+ * @maxBodySize 157286400
+ */
+```
+
+When a request arrives under `tina4 serve`, the server will find its route from the request head, with the same method and path the dispatcher will use. If that route has a limit, a declared `Content-Length` over it will be refused before a body byte is read, and a chunked body will be counted against it as it streams in. The 413 names the cap that refused it:
+
+```json
+{"error":"Request body (209715200 bytes) exceeds the route's max_body_size (157286400 bytes)"}
+```
+
+A route without a limit, and a path that matches no route, keep `TINA4_MAX_UPLOAD_SIZE`. A limit of `0` means the route takes no body at all. A negative number, a float, a string, a boolean or `null` will throw an `InvalidArgumentException` when the route is registered, so a typo can't quietly switch the check off.
+
+Two other limits still sit above the route's own:
+
+- **Under `tina4 serve`**, `TINA4_MAX_REQUEST_BODY` (default 10 MB) is the outer ceiling on a declared length. The 150 MB route above needs `TINA4_MAX_REQUEST_BODY=157286400` as well.
+- **Under `php -S`, PHP-FPM or Apache**, the host reads the body before Tina4 sees the request. Tina4 will refuse what it received, and the host's own limit (`post_max_size`, nginx `client_max_body_size`, Apache `LimitRequestBody`) still wins. A route can't raise the cap above it.
+
+The limit is decided before the auth gate runs. A secured route that raises it will read that many bytes from a client with no token before it answers 401, so keep raised limits off secured routes if that order matters to you (ADR-0121).
+
 ---
 
 ## 11. Exercise: Build an Image Upload API

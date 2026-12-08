@@ -708,6 +708,34 @@ TINA4_MAX_UPLOAD_SIZE=52428800
 
 Calculate the value by multiplying: megabytes times 1,048,576. For 25 MB, that is `26214400`. For 100 MB, `104857600`. Choose the smallest limit that covers your use case. Large limits invite abuse.
 
+### A Limit for One Route
+
+The global cap has to be as big as the largest upload your app takes, so one upload route would otherwise let every JSON endpoint buffer that much. A route can carry its own limit instead, in bytes. It replaces `TINA4_MAX_UPLOAD_SIZE` on that route only, up or down:
+
+```ruby
+Tina4::Router.post("/api/files") do |request, response|
+  response.json({ bytes: request.body_raw.bytesize })
+end.no_auth.max_body_size(150 * 1024 * 1024)
+
+Tina4::Router.post("/api/ping", max_body_size: 1024) do |request, response|
+  response.json({ ok: true })
+end.no_auth
+```
+
+The `max_body_size:` option works on every declaration form that takes options, `Tina4.post`, `Tina4.secure_post` and a group's `post` included.
+
+When a request arrives on the built-in server, the server will find its route from the request head, with the same method and path the dispatcher will use. If that route has a limit, a declared `Content-Length` over it will be refused before a body byte is read, and a chunked body will be counted against it as it streams in. The 413 names the cap that refused it:
+
+```json
+{"error":"Request body (209715200 bytes) exceeds the route's max_body_size (157286400 bytes)"}
+```
+
+A route without a limit, and a path that matches no route, keep `TINA4_MAX_UPLOAD_SIZE`. A limit of `0` means the route takes no body at all. A negative number, a `Float`, a `String`, `true`, `false` or `nil` will raise an `ArgumentError` when the route is registered, so a typo can't quietly switch the check off.
+
+Under Puma, or any other Rack server, the server reads the body before Tina4 sees the request. Tina4 will refuse what it received, and the host's own limit still applies, so a route can't raise the cap above it.
+
+The limit is decided before the auth gate runs. A secured route that raises it will read that many bytes from a client with no token before it answers 401, so keep raised limits off secured routes if that order matters to you (ADR-0121).
+
 ---
 
 ## 11. Exercise: Build an Image Upload API
