@@ -313,6 +313,36 @@ TINA4_MAX_UPLOAD_SIZE=52428800
 
 Calculate the value by multiplying: megabytes times 1,048,576. For 25 MB, that is `26214400`. For 100 MB, `104857600`. Choose the smallest limit that covers your use case. Large limits invite abuse.
 
+### A Limit for One Route
+
+The global cap has to be as big as the largest upload your app takes, so one upload route would otherwise let every JSON endpoint buffer that much. A route can carry its own limit instead, in bytes. It replaces `TINA4_MAX_UPLOAD_SIZE` on that route only, up or down:
+
+```python
+from tina4_python.core.router import post, noauth, max_body_size
+
+@max_body_size(150 * 1024 * 1024)
+@noauth()
+@post("/api/files")
+async def upload(request, response):
+    return response({"bytes": len(request.raw_body)})
+
+@post("/api/ping", max_body_size=1024)
+async def ping(request, response):
+    return response({"ok": True})
+```
+
+`Router.post("/api/files", upload).max_body_size(n)` does the same on the chain. The decorator can sit above or below the route decorators, and it will reach every route the handler is registered on.
+
+When a request arrives, the server will find its route from the request head, with the same method and path the dispatcher will use. If that route has a limit, a declared `Content-Length` over it will be refused before a body byte is read, and a chunked body will be counted against it as it streams in. The 413 names the cap that refused it:
+
+```json
+{"error":"Request body (209715200 bytes) exceeds the route's max_body_size (157286400 bytes)"}
+```
+
+A route without a limit, and a path that matches no route, keep `TINA4_MAX_UPLOAD_SIZE`. A limit of `0` means the route takes no body at all. A negative number, a fraction, a string, a boolean or `None` will be refused with a `ValueError` when the route is registered, so a typo can't quietly switch the check off.
+
+The limit is decided before the auth gate runs. A secured route that raises it will read that many bytes from a client with no token before it answers 401, so keep raised limits off secured routes if that order matters to you (ADR-0121).
+
 ---
 
 ## 3. The Response Object

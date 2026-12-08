@@ -232,7 +232,12 @@
       "adr": "ADR-0121",
       "rule": "A route may declare its own body limit in bytes (Python max_body_size, PHP maxBodySize, Ruby max_body_size, Node maxBodySize), on every declaration form that can set noAuth. It replaces TINA4_MAX_UPLOAD_SIZE on that route, up or down; a route without one and an unmatched path keep the global cap. The route is matched with the dispatcher's method and raw path. A declared length over it is refused before a body byte is read, a chunked body is counted against it as it arrives, and the 413 has the transport shape with the body naming the route's max_body_size. A value that is not a whole number of zero or more is refused at registration. A decorator or attribute reaches every route of its handler.",
       "why": "One global cap meant an app taking large uploads had to let every route buffer them. Mutation: make the server ignore the route's value and the raised-limit case goes red; drop the declared-length check and the before-read case goes red.",
-      "suites": {},
+      "suites": {
+        "python": "tests/test_route_body_limit.py",
+        "php": "tests/RouteBodyLimitTest.php",
+        "ruby": "spec/route_body_limit_spec.rb",
+        "nodejs": "test/routeBodyLimit.test.ts"
+      },
       "cases": [
         "a route without a limit refuses a body over the global limit",
         "a route without a limit serves a body under the global limit",
