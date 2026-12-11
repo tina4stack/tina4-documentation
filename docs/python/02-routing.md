@@ -572,6 +572,8 @@ curl http://localhost:7146/api/account -H "Authorization: Bearer eyJhbGci..."
 Router.get("/api/catalog", list_catalog).cache()
 ```
 
+The route goes through the `ResponseCache` with no middleware listed. Pass a lifetime in seconds, `.cache(120)`, or leave it out and `TINA4_CACHE_TTL` (default 60) applies. Every response cache rule still holds: a `no-store` response isn't stored, an entry never outlives the response's own `max-age`, and a page carrying a form token bound to the CSRF cookie is never cached. If the route already lists a `ResponseCache`, it's used rather than doubled. `@cached(max_age=120)` above or below the route decorator does the same.
+
 ### Chaining Both
 
 Chain `.secure()` and `.cache()` together:
