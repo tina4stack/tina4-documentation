@@ -15,11 +15,37 @@
     "label), which scripts/audit-contract-fixtures.py normalises and matches. Python",
     "is the REFERENCE implementation; the shapes asserted here are the canonical ones",
     "the other three move to. Real HS256, real Request pipeline, real Frond token",
-    "generation, real sessions - NO MOCKS."
+    "generation, real sessions - NO MOCKS.",
+    "",
+    "Version 3 (ADR-0119, accepted 2026-12-08 with the response-cache rule, ships in",
+    "3.13.171): a visitor with no session gets a form token bound to a signed CSRF",
+    "cookie instead of a stored session. csrf_cookie below is executable data: each",
+    "framework carries a byte-identical copy of this file in its own fixtures folder",
+    "and its runner reads the cookie name, the attributes and the known answer from it.",
+    "The csrf-anon-* and csrf-cookie-* cases run against a REAL HTTP server with real",
+    "cookies on real requests."
   ],
-  "version": 2,
-  "decided": "2026-11-01",
+  "version": 3,
+  "decided": "2026-12-08",
   "feature": "37 - CSRF protection",
+  "csrf_cookie": {
+    "adr": "ADR-0119",
+    "name": "tina4_csrf",
+    "attributes": ["Path=/", "HttpOnly", "SameSite=Lax"],
+    "secure": "Secure is added when the request is HTTPS (its own scheme, or X-Forwarded-Proto from a trusted proxy), and only then",
+    "lifetime": "the browser session: no Max-Age and no Expires",
+    "value": "32 bytes from the platform's secure random source, base64url without padding (43 characters)",
+    "cookie": "<value>.<signature>, signature = base64url without padding of HMAC-SHA256(TINA4_SECRET, \"tina4-csrf-cookie|\" + value)",
+    "binding_claim": "csrf_cookie",
+    "binding": "base64url without padding of HMAC-SHA256(TINA4_SECRET, \"tina4-csrf-binding|\" + value); the token never carries the value itself",
+    "cache_control": "no-store",
+    "known_answer": {
+      "secret": "csrf-cookie-known-answer-secret-0123456789",
+      "value": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "cookie": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8.WKUNH_Pyi10J98pX6Gr4SzFHv6W1Mg1o-iEqDy_1M-U",
+      "binding": "HuZZnEPCZW_NZNXhmKHim7_XEdUZJlIXylDlG7q0T44"
+    }
+  },
   "invariants": [
     {
       "id": "csrf-no-default-secret",
@@ -213,6 +239,76 @@
       },
       "cases": [
         "the rejection body is the csrf invalid envelope"
+      ]
+    },
+    {
+      "id": "csrf-anon-cookie-issued",
+      "adr": "ADR-0119 (1, 3)",
+      "rule": "When form_token() renders for a visitor with no session, the response sets the csrf_cookie: name tina4_csrf, value <value>.<signature> as csrf_cookie.cookie describes, Path=/, HttpOnly, SameSite=Lax, no Max-Age and no Expires, and Secure on an HTTPS request only. The token carries no session_id and a csrf_cookie claim holding the keyed binding, never the value. Nothing is written to the session store and no session cookie is sent. A request that already carries a valid tina4_csrf cookie keeps its value: the token binds to it and no new cookie is set, so a second tab does not break the first. The signature and the binding match csrf_cookie.known_answer.",
+      "why": "Before ADR-0119 an anonymous form page stored one session per new visitor so the token had something to bind to. The signed cookie gives the binding without a server-side write.",
+      "suites": {
+        "ruby": "spec/csrf_cookie_contract_spec.rb",
+        "python": "tests/test_csrf_cookie_contract.py",
+        "php": "tests/CsrfCookieContractTest.php",
+        "nodejs": "test/csrfCookieContract.test.ts"
+      },
+      "cases": [
+        "an anonymous form render sets the signed csrf cookie",
+        "the csrf cookie is secure on an https request",
+        "an anonymous form render stores no session",
+        "a valid csrf cookie is reused not reissued",
+        "the csrf cookie and binding match the known answer"
+      ]
+    },
+    {
+      "id": "csrf-anon-cookie-binding",
+      "adr": "ADR-0119 (2, 5)",
+      "rule": "A write carrying a cookie-bound form token passes only when the request also carries a tina4_csrf cookie whose signature verifies under TINA4_SECRET and whose value matches the token's csrf_cookie binding. A missing cookie, a cookie whose signature does not verify (tampered or unsigned), and another visitor's valid cookie are each refused with the 403 CSRF_INVALID envelope.",
+      "why": "The cookie is the anonymous visitor's half of the binding. An unsigned cookie could be planted by a sibling subdomain; a cookie from another visitor would let one visitor's token be replayed against another.",
+      "suites": {
+        "ruby": "spec/csrf_cookie_contract_spec.rb",
+        "python": "tests/test_csrf_cookie_contract.py",
+        "php": "tests/CsrfCookieContractTest.php",
+        "nodejs": "test/csrfCookieContract.test.ts"
+      },
+      "cases": [
+        "an anonymous form token with its csrf cookie passes",
+        "an anonymous form token without its csrf cookie is rejected",
+        "a tampered csrf cookie is rejected",
+        "an unsigned csrf cookie is rejected",
+        "a csrf cookie from another visitor is rejected"
+      ]
+    },
+    {
+      "id": "csrf-session-wins",
+      "adr": "ADR-0119 (4) / CSRF-DEC-02",
+      "rule": "When the visitor has a session, form_token() binds the token to the session id as before (csrf-session-binding) and the response sets no tina4_csrf cookie.",
+      "why": "A session already gives the token something to bind to; the cookie exists only for visitors without one.",
+      "suites": {
+        "ruby": "spec/csrf_cookie_contract_spec.rb",
+        "python": "tests/test_csrf_cookie_contract.py",
+        "php": "tests/CsrfCookieContractTest.php",
+        "nodejs": "test/csrfCookieContract.test.ts"
+      },
+      "cases": [
+        "a visitor with a session gets a session bound token and no csrf cookie"
+      ]
+    },
+    {
+      "id": "csrf-cookie-page-never-cached",
+      "adr": "ADR-0119 (6) / ADR-0020",
+      "rule": "A response that sets the tina4_csrf cookie or carries a cookie-bound form token is sent with Cache-Control: no-store, replacing any Cache-Control the route set, and the response cache never stores it, even on a route with the response cache attached. The next visitor to the same URL gets a fresh render with its own token.",
+      "why": "Owner amendment 2026-12-08: a stored page would replay one visitor's cookie-bound token to every later visitor, whose forms would then fail with 403.",
+      "suites": {
+        "ruby": "spec/csrf_cookie_contract_spec.rb",
+        "python": "tests/test_csrf_cookie_contract.py",
+        "php": "tests/CsrfCookieContractTest.php",
+        "nodejs": "test/csrfCookieContract.test.ts"
+      },
+      "cases": [
+        "a page that issues the csrf cookie is marked no store",
+        "a page that reuses the csrf cookie is still marked no store",
+        "a page that issues the csrf cookie is never stored by the response cache"
       ]
     }
   ]
