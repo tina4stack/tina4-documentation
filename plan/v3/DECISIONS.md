@@ -140,6 +140,7 @@ Conventions:
 | ADR-0119 | [An anonymous form token is bound to a signed CSRF cookie and stores no session](decisions/ADR-0119.md) (maintainer (main session) 2026-12-05, owner may override; the Django model, backlog; for 3.13.170 anonymous form pages keep storing a session and that is documented) | Accepted |
 | ADR-0120 | [Tina4 frameworks ship no demo code; the demos live in tina4stack/tina4-demos](decisions/ADR-0120.md) (owner decision 2026-12-05, 3.13.171; demo code in a framework package can end up deployed in applications; supersedes ADR-0078's PHP gallery item; no gallery special case in the gate; one demos repo with a folder per framework, the demo-key and no-open-route rules, a consistency workflow run against every release; amends `landing_page_contract.json` v2) | Accepted |
 | ADR-0121 | [A route can set its own request body limit](decisions/ADR-0121.md) (owner decision 2026-12-07, from the review of tina4-python#360; the route's value replaces `TINA4_MAX_UPLOAD_SIZE` on that route, up or down, matched the way the dispatcher matches, enforced where the global cap is; a second 413 wording naming the route's max_body_size; applied before the auth gate, documented; amends `http_hardening_contract.json` v2, invariant `route-body-limit` owed until each port lands) | Accepted |
+| ADR-0122 | [Foreign key columns are indexed by default; the constraint is opt-in](decisions/ADR-0122.md) (owner decision 2026-12-11, 3.13.171; every ORM foreign key field gets `idx_<table>_<column>` on every engine, opt out with `index=False`; `constraint=True` adds a real FOREIGN KEY with `on_delete` on PostgreSQL, MySQL, MSSQL and SQLite, raises on Firebird; `on_delete` without the opt-in still raises; both `create_table()` and generated migrations; supersedes REL-DEC-01 in part; fixture `foreign_key_contract.json`, rewords `relationships_contract.json` v2) | Accepted |
 
 ### 3.14 re-audit supersessions (Proposed, pending build-phase acceptance)
 
@@ -188,3 +189,9 @@ earlier files carry an inline note at the changed clause.
 | --- | --- | --- |
 | ADR-0020 rule 1 amendment 2026-12-05 | a stored response to a request with credentials (Authorization, or a session holding `_tina4_sso`/`token`) is keyed by a SHA-256 hash of them and served to the same credentials only | the storage condition (`public`/`s-maxage`/`must-revalidate`), rule 2, and every rule for anonymous responses, including serving them to a caller with a token |
 | ADR-0094 decision 7 amendment 2026-12-05 | adds the opt-in `secure_reads`/`secureReads` on AutoCrud `register`/`discover` | public reads by default; secure-by-default writes; `public` opens writes only |
+
+### 3.13.171 owner decisions (2026-12-11)
+
+| New / amendment | Changes | Predecessor keeps |
+| --- | --- | --- |
+| ADR-0122 | REL-DEC-01 (feature 021): a foreign key field that opts in with `constraint=True` emits a real FOREIGN KEY and ON DELETE; Python's `on_delete` is accepted again with the opt-in; every foreign key column is indexed by default | read-side-only for a field that does not opt in; `on_delete` without the opt-in still raises; the Firebird no-foreign-key rule |
