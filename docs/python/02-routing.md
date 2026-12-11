@@ -425,7 +425,7 @@ class LogRequest:
 
     def after_request(self, request, response):
         print(f"  Completed: {response.status_code}")
-        return request, response
+        return None   # keep the response; return a Response to replace it
 
 @middleware(LogRequest)
 @get("/api/data")

@@ -9,7 +9,7 @@
 - Dependants: CORS, CSRF, authentication, rate limiting, response cache,
   request logging, sessions and application middleware
 - Existing ADRs: ADR-0012, ADR-0014 (result-table clause superseded by ADR-0045)
-- Shared fixtures: none
+- Shared fixtures: `middleware_contract.json` (hook-return tables, ADR-0045)
 
 - Release boundary: v3 / 3.14.0; parity-breaking corrections are permitted
 - Re-audit date: 2026-08-10
@@ -251,13 +251,17 @@ implementation.
 | Response | replace the current response and stop descent at any status |
 | `false` | stop descent; preserve an explicit response, otherwise create canonical 403 |
 | null/nil/undefined | continue |
-| anything else | protocol error -> clean 500 |
+| the framework's own `[request, response]` pair | continue; it does not rebind |
+| anything else (a pair of other objects included) | protocol error -> clean 500 |
 
-There is no `status >= 400` compatibility path in the 3.14 contract. Null means
-continue. A middleware that wants to answer returns the Response or `false`.
-Status sniffing is implicit, cannot express redirects, makes an unrelated
-response mutation control flow and is not a rule a clean-room port should
-copy. Pre-3.14 is the allowed point to remove it with a migration message.
+After a null or pair return, a response whose status is 400 or more stops the
+chain and is sent as it stands. Amended by the owner on 2026-12-08 (ADR-0045):
+this is a documented fail-closed rule, not a legacy path, because removing it
+lets a hook that sets 401 and returns nothing reach the handler. The pair stays
+for the same reason: it is the shape our docs and real apps use. Docs teach
+returning a Response, `false` or nothing, so new code needs neither shape.
+Takes effect in the next 3.13 release; the contract is
+`fixtures/middleware_contract.json`.
 
 #### After hooks
 
@@ -265,12 +269,18 @@ copy. Pre-3.14 is the allowed point to remove it with a migration message.
 | --- | --- |
 | Response | replace the current response; continue unwinding owed layers |
 | null/nil/undefined | keep the current response; continue unwinding owed layers |
-| `false` or anything else | protocol error -> clean 500; continue unwinding owed layers |
+| `false`, the pair or anything else | protocol error -> clean 500; continue unwinding owed layers |
 
-An after hook cannot cancel cleanup already owed to outer layers. That is why
+There is no status rule here: a 4xx must not stop the after chain. An after
+hook cannot cancel cleanup already owed to outer layers. That is why
 the before table cannot be copied mechanically into the after phase. A throw or
 invalid return is logged with middleware identity and hook, changes the final
 response to the canonical 500, and still permits every remaining owed unwind.
+The 500 replaces the representation only: the old body's Content-Type,
+Content-Length and Content-Disposition go, and every other field already set
+(cookies, security and CORS headers, headers the handler or a hook added) stays
+(`middleware_contract.json` MW-A09). A failed handler is different: its own
+changes are discarded first (ADR-0050, RT-J08).
 
 ## Inputs and outputs
 
@@ -393,7 +403,8 @@ following decisions for review:
 - class hooks accept immediate or awaitable results where supported;
 - before and after use phase-specific result tables;
 - after failure never cancels outer cleanup;
-- the legacy status check, Ruby blocks, two-argument filters and pair rebinding are removed;
+- pair rebinding, Ruby blocks and two-argument filters are removed; the before-hook
+  pair (continue) and the 400+ stop stay as fail-closed rules (ADR-0045 amendment);
 - normal HTTP response commit is after middleware unwind;
 - every explicit registration is a layer; no type/class deduplication;
 - a bad hook or spec fails explicitly;
@@ -422,6 +433,9 @@ genuine calls; Andre settled them, and one clean-room nit is fixed.
   3.14 removals (blocks, two-argument filters, status sniffing). The before and
   after tables, the removed-forms list, defect M7-15, the fixture cases and the
   migration notes are updated to match.
+  *Amended by the owner 2026-12-08 (ADR-0045):* the before table keeps the pair as a
+  continue (no rebind) and keeps the 400+ stop as a fail-closed rule; the after
+  table treats the pair as a protocol error. Rebinding stays removed.
 - **C: a bare `false` before-hook keeps the canonical 403 (ratified as written).**
   `return false` = deny/forbidden -> 403; a middleware wanting another status
   returns an explicit Response. 403 is the correct default for a policy denial.
@@ -534,7 +548,8 @@ The fixture is considered wired only after temporary mutations are proven red:
 - end a Node JSON response before after hooks;
 - permit a second next call;
 - deduplicate two instances by class;
-- restore response-status sniffing;
+- drop the before-hook 400+ stop (fail-closed rule, ADR-0045 amendment);
+- end the after chain on a returned Response or `false`;
 - make a runner report a stale fixture hash.
 
 ## Integration map
@@ -565,7 +580,10 @@ Release notes and startup diagnostics must call out:
   moves after unwind;
 - Python awaits async hooks and accepts synchronous continuation functions;
 - double next becomes a 500 protocol error instead of duplicate handler work;
-- response status alone no longer short-circuits; return Response or false;
+- an after hook that returns the pair, `false` or any other non-Response value is a
+  logged clean 500; return nothing (or a Response to replace it) - next 3.13 release;
+- a before hook that returns anything outside its table (`true`, a string, a pair of
+  other objects) is a logged clean 500 instead of a silent continue;
 - class-hook `[request, response]` pair rebinding is removed; mutate the framework
   objects in place, or return a Response to replace it;
 - Ruby block and Ruby/PHP two-argument filter forms are removed;
@@ -582,7 +600,6 @@ The 3.14 portable surface removes:
 
 - Ruby-only `Middleware.before(pattern) { ... }` and `.after` block registries;
 - two-argument callable/filter middleware;
-- implicit short-circuit by response status;
 - class-hook `[request, response]` pair rebinding (mutate the framework objects in
   place, or replace the response by returning a Response);
 - class/type deduplication;
@@ -600,10 +617,11 @@ Audit-first rule: do not execute this backlog until this audit is approved for
 implementation.
 
 1. Publish ADR-0045 superseding ADR-0014's result-table clause: nested unwinding,
-   phase-specific result tables, and removal of response-status sniffing and pair
-   rebinding.
+   phase-specific result tables, and removal of pair rebinding. Done: Accepted
+   2026-12-08, amended to keep the before-hook pair and 400+ stop.
 2. Materialize `middleware_contract.json` with the lifecycle, wire and mutation
-   cases above.
+   cases above. The hook-return tables are in (2026-12-11, 3.13.171); the
+   lifecycle cases are still owed.
 3. Define the canonical registration record, one registry and source-owned
    clear/reload behavior in every runtime.
 4. Validate middleware shape, hook names, named specs and arguments at
@@ -616,8 +634,8 @@ implementation.
    and prevent duplicate handler execution.
 8. Defer Node standard-response commitment until unwind completes; verify
    response replacement and headers over a real socket.
-9. Remove legacy status sniffing, Ruby block handlers, two-argument filters and
-   class/type deduplication.
+9. Remove Ruby block handlers, two-argument filters and class/type
+   deduplication (the before-hook 400+ stop stays, ADR-0045 amendment).
 10. Normalize named middleware publishing with the owning feature audits.
 11. Make all scaffolders generate the continuation default and update migration
     diagnostics.
