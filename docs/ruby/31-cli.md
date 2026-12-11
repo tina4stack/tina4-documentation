@@ -407,14 +407,16 @@ The generated file:
 class RateLimit
   def self.before_rate_limit(request, response)
     # Runs before the route handler.
-    # Return [request, response] to continue, or
-    # return [request, response.json({ error: "Unauthorized" }, 401)] to block.
-    [request, response]
+    # Return nil to continue, return response.json({ error: "Unauthorized" }, 401)
+    # to answer and stop, or return false to refuse with a 403.
+    Tina4::Log.info("RateLimit: #{request.method} #{request.path}")
+    nil
   end
 
   def self.after_rate_limit(request, response)
-    # Runs after the route handler.
-    [request, response]
+    # Runs after the route handler. Change the response in place and
+    # return nil, or return a new Response to replace it.
+    nil
   end
 end
 ```

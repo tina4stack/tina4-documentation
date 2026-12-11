@@ -41,12 +41,14 @@ class MyMiddleware {
 
     static afterCleanup(req, res) {
         // Runs after the route handler
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
 
-If a `before*` method sets the response status to >= 400, the handler is skipped. This is short-circuiting.
+What a hook returns decides what happens next (ADR-0045). A `before*` method that returns a Response answers with it and the handler is skipped; `false` refuses with a 403 (or the response it already set); `undefined` continues. The `[req, res]` pair also continues, but it does not swap objects: change the request and response in place. After `undefined` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
+
+An `after*` method changes the response in place and returns `undefined`, or returns a Response to replace it. Anything else, `false` and the pair included, is a logged 500. Every `after*` method runs, whatever an earlier one returned.
 
 Register class-based middleware globally with `Router.use()`:
 
@@ -273,12 +275,12 @@ class MyMiddleware {
     static afterCleanup(req, res) {
         // Runs after the route handler
         console.log("After handler");
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
 
-If a `before*` method sets the response status to >= 400, the route handler is skipped. This is short-circuiting.
+A `before*` method that leaves the status at 400 or more stops the chain and the route handler is skipped. See the return-value rules at the top of this chapter.
 
 ### Example: Request Timer (Class-Based)
 
@@ -292,7 +294,7 @@ class TimingMiddleware {
     static afterAddTiming(req, res) {
         const elapsed = Date.now() - ((req as any).startTime ?? Date.now());
         res.header("X-Response-Time", `${elapsed}ms`);
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
@@ -326,7 +328,7 @@ class CustomSecurityHeaders {
         res.header("X-Frame-Options", "DENY");
         res.header("X-XSS-Protection", "1; mode=block");
         res.header("Strict-Transport-Security", "max-age=31536000");
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
@@ -364,7 +366,7 @@ class RequestIdMiddleware {
 
     static afterAddHeader(req, res) {
         res.header("X-Request-ID", (req as any).requestId);
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
@@ -1367,6 +1369,7 @@ Every response from Tina4 carries security headers. The `SecurityHeadersMiddlewa
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | Limits referrer data sent to external sites. Protects internal URLs from leaking. |
 | `X-XSS-Protection` | `0` | Disabled. Modern CSP replaces this legacy header. Keeping it on can introduce vulnerabilities. |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | Disables browser APIs your app does not need. |
+| `Cross-Origin-Opener-Policy` | `same-origin-allow-popups` | Cuts the window link to a cross-origin opener. Popups the page opens (OAuth, payments) can still post back. Set with `TINA4_COOP`. |
 
 #### HSTS: Enforcing HTTPS
 
@@ -1377,6 +1380,26 @@ TINA4_HSTS=31536000
 ```
 
 This sets a one-year HSTS policy with `includeSubDomains`. Once a browser sees this header, it refuses to connect over HTTP, even if the user types `http://`.
+
+#### Cross-Origin Isolation - COEP (opt-in)
+
+`SharedArrayBuffer` and WebAssembly threads only switch on in a page the browser treats as cross-origin isolated. Two headers get it there: `Cross-Origin-Opener-Policy: same-origin` and a `Cross-Origin-Embedder-Policy`. Tina4 won't send the second one until you ask, because the browser will then refuse every cross-origin image, script or frame that hasn't agreed to be embedded.
+
+```bash
+TINA4_COOP=same-origin
+TINA4_COEP=require-corp     # or credentialless
+```
+
+| `TINA4_COEP` | What the browser will do |
+|---|---|
+| _(unset or blank)_ | No header. Cross-origin resources load as they always did. |
+| `require-corp` | Load a cross-origin resource only if it sends `Cross-Origin-Resource-Policy` or passes CORS. |
+| `credentialless` | Load cross-origin resources without cookies, unless they pass CORS. |
+| `unsafe-none` | Sent as written. The browser behaves as if there were no header. |
+
+If the value is anything else, the server sends no header and logs one warning that names the value and the three that work. Every request is still served. A browser reads a value it doesn't recognise as `unsafe-none`, so sending it would only make the page look isolated when it isn't. A route that sets `Cross-Origin-Embedder-Policy` itself keeps its own value.
+
+Open the browser console and check `window.crossOriginIsolated`: it reads `true` once both headers are in place.
 
 #### Customising Headers
 

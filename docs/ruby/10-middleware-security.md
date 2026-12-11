@@ -44,7 +44,7 @@ class MyMiddleware
 
     def after_cleanup(request, response)
       # Runs after the route handler
-      [request, response]
+      nil   # keep the response; return a Response to replace it
     end
   end
 end
@@ -58,7 +58,9 @@ Tina4::Middleware.use(Tina4::RateLimiterMiddleware)
 Tina4::Middleware.use(Tina4::RequestLoggerMiddleware)
 ```
 
-If a `before_*` method returns a response with status >= 400, the handler is skipped (short-circuit).
+What a hook returns decides what happens next (ADR-0045). A `before_*` method that returns a Response answers with it and the handler is skipped; `false` refuses with a 403 (or the response it already set); `nil` continues. The `[request, response]` pair also continues, but it does not swap objects: change the request and response in place. After `nil` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
+
+An `after_*` method changes the response in place and returns `nil`, or returns a Response to replace it. Anything else, `false` and the pair included, is a logged 500. Every `after_*` method runs, whatever an earlier one returned.
 
 When the auth gate refuses a request (a 401 or 403), the route's own middleware and its `after_*` hooks don't run, because the route never ran. Global middleware registered with `Tina4::Middleware.use` still runs its `after_*` hooks, so a logger or a header middleware sees the refusal too.
 
@@ -933,6 +935,7 @@ Every response from Tina4 carries security headers. The `SecurityHeadersMiddlewa
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | Limits referrer data sent to external sites. Protects internal URLs from leaking. |
 | `X-XSS-Protection` | `0` | Disabled. Modern CSP replaces this legacy header. Keeping it on can introduce vulnerabilities. |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | Disables browser APIs your app does not need. |
+| `Cross-Origin-Opener-Policy` | `same-origin-allow-popups` | Cuts the window link to a cross-origin opener. Popups the page opens (OAuth, payments) can still post back. Set with `TINA4_COOP`. |
 
 #### HSTS: Enforcing HTTPS
 
@@ -943,6 +946,26 @@ TINA4_HSTS=31536000
 ```
 
 This sets a one-year HSTS policy with `includeSubDomains`. Once a browser sees this header, it refuses to connect over HTTP, even if the user types `http://`.
+
+#### Cross-Origin Isolation - COEP (opt-in)
+
+`SharedArrayBuffer` and WebAssembly threads only switch on in a page the browser treats as cross-origin isolated. Two headers get it there: `Cross-Origin-Opener-Policy: same-origin` and a `Cross-Origin-Embedder-Policy`. Tina4 won't send the second one until you ask, because the browser will then refuse every cross-origin image, script or frame that hasn't agreed to be embedded.
+
+```bash
+TINA4_COOP=same-origin
+TINA4_COEP=require-corp     # or credentialless
+```
+
+| `TINA4_COEP` | What the browser will do |
+|---|---|
+| _(unset or blank)_ | No header. Cross-origin resources load as they always did. |
+| `require-corp` | Load a cross-origin resource only if it sends `Cross-Origin-Resource-Policy` or passes CORS. |
+| `credentialless` | Load cross-origin resources without cookies, unless they pass CORS. |
+| `unsafe-none` | Sent as written. The browser behaves as if there were no header. |
+
+If the value is anything else, the server sends no header and logs one warning that names the value and the three that work. Every request is still served. A browser reads a value it doesn't recognise as `unsafe-none`, so sending it would only make the page look isolated when it isn't. A route that sets `Cross-Origin-Embedder-Policy` itself keeps its own value.
+
+Open the browser console and check `window.crossOriginIsolated`: it reads `true` once both headers are in place.
 
 #### Customising Headers
 

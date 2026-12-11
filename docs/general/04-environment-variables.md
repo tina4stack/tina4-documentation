@@ -230,6 +230,8 @@ TINA4_DATABASE_URL=mongodb://user:password@hostname:27017/database_name
 | `TINA4_CSP` | `default-src 'self'` | `Content-Security-Policy` header. Controls which resources the browser is allowed to load. |
 | `TINA4_REFERRER_POLICY` | `strict-origin-when-cross-origin` | `Referrer-Policy` header. Controls what referrer info is sent with requests. |
 | `TINA4_PERMISSIONS_POLICY` | `camera=(), microphone=(), geolocation=()` | `Permissions-Policy` header. Disables browser features your app doesn't need. |
+| `TINA4_COOP` | `same-origin-allow-popups` | `Cross-Origin-Opener-Policy` header. The default keeps OAuth and payment popups working; set `same-origin` for a fully isolated context. |
+| `TINA4_COEP` | _(unset)_ | `Cross-Origin-Embedder-Policy` header, off until you set it. `require-corp` or `credentialless` (with `TINA4_COOP=same-origin`) makes the page cross-origin isolated, which `SharedArrayBuffer` and WASM threads need; `unsafe-none` is sent as written. Any other value sends no header and logs one warning naming it. |
 
 The `X-Content-Type-Options: nosniff` and `X-XSS-Protection: 0` headers are always set (no env variable -- these are security best practices).
 
@@ -543,6 +545,8 @@ TINA4_CORS_MAX_AGE=86400
 # TINA4_CSP=default-src 'self'
 # TINA4_REFERRER_POLICY=strict-origin-when-cross-origin
 # TINA4_PERMISSIONS_POLICY=camera=(), microphone=(), geolocation=()
+# TINA4_COOP=same-origin-allow-popups
+# TINA4_COEP=
 
 # --- Rate Limiting ---
 TINA4_RATE_LIMIT=100
