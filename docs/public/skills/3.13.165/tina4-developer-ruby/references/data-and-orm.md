@@ -183,6 +183,24 @@ post   = Post.find_by_id(1)
 author = post.user         # the post's author (belongs_to)
 ```
 
+**Index the foreign key column: nothing does it for you.** `foreign_key_field` is read-side only: it
+wires the accessors, and Tina4 writes no index, no `REFERENCES` and no `ON DELETE` clause on any
+engine. PostgreSQL won't fill the gap. It never indexes a referencing column, even when you add
+the constraint by hand, so without the index every join on `user_id`, and every delete of a user,
+scans the whole posts table. That's quick on a seed database and slow in production. Write the
+index in a migration, and add the constraint in the same migration when the database must refuse
+orphan rows.
+
+```sql
+-- migrations/000005_posts_user_id.sql
+CREATE INDEX idx_posts_user_id ON posts (user_id);
+-- only when the database must refuse a user_id that points at nothing:
+ALTER TABLE posts ADD CONSTRAINT fk_posts_user
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE;
+```
+
+Leave out `ON DELETE CASCADE` if a user's posts should block the delete instead.
+
 `has_one`, `has_many`, and `belongs_to` are all available. Prevent N+1 with eager loading:
 `User.all(include: ["posts"])` or `User.find(1, include: ["posts"])`.
 
