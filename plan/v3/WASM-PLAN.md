@@ -72,13 +72,15 @@ Finish the isolation switch and prove it with one demo.
 - Add a `TINA4_COEP` opt-in to sit alongside the shipped `TINA4_COOP`
   (`SecurityHeadersMiddleware`), default unset so it never breaks a CDN
   subresource; when set to `require-corp` it completes `crossOriginIsolated`.
+  **Shipped in all four in 3.13.171** (ADR-0097's settled contract; Feature 36
+  invariant `secheaders-coep-opt-in`).
 - Document the recipe (COOP `same-origin` + COEP `require-corp` → isolated
   context → `SharedArrayBuffer`), including the CORP/CORS requirement on
   cross-origin subresources.
 - Build ONE gallery demo behind it — an in-browser SQLite query page or a
   client-side image filter — proving WASM threads run.
 - Parity: the `TINA4_COEP` knob lands in all four frameworks, with a contract
-  case in the Feature 36 fixture.
+  case in the Feature 36 fixture. **Done, 3.13.171.**
 
 Deliverable: the env knob (×4), a docs page, one demo. Backend dependency cost:
 none.
