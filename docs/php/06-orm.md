@@ -561,6 +561,29 @@ public array $foreignKeys = [
 // $user->blog_posts instead of $user->posts
 ```
 
+### Foreign key indexes and constraints
+
+When `createTable()` or a migration from `tina4 generate model` builds the table, it will index every `$foreignKeys` entry column as `idx_<table>_<column>`, on every engine. Without that index, PostgreSQL would scan the whole child table for every join on the column and for every parent you delete, because PostgreSQL never indexes a referencing column on its own. `'index' => false` leaves the index out.
+
+The database won't refuse an orphan row unless the field asks it to. `'constraint' => true` adds a real `FOREIGN KEY ... REFERENCES` clause, and `'on_delete'` picks what happens to the children when a parent row goes:
+
+```php
+public array $foreignKeys = [
+    'author_id' => ['model' => 'Author', 'related_name' => 'posts',
+                    'constraint' => true, 'on_delete' => 'cascade'],
+];
+```
+
+`'on_delete'` takes `'cascade'`, `'set null'`, `'restrict'` or `'no action'` (the default, which writes no clause). It only works alongside `'constraint' => true`: on its own it throws `InvalidArgumentException`, because nothing would act on it. The constraint is written on PostgreSQL, MySQL, Microsoft SQL Server (MSSQL) and SQLite. Firebird keeps Tina4's no-foreign-key rule, so `'constraint' => true` there throws `Tina4\ForeignKeyNotSupportedError` and creates nothing, while the index still goes in. Create the parent table first: if it isn't there yet, `createTable()` returns `false` and logs the missing table's name.
+
+The generator takes the same choice: `--fields "author_id:fk:Author"` indexes the column, and `"author_id:fk:Author:cascade"` adds the constraint too (`set_null`, `restrict` and `no_action` work the same way).
+
+A table that already exists keeps the DDL it was built with. Add the index in a migration:
+
+```sql
+CREATE INDEX idx_posts_author_id ON posts (author_id);
+```
+
 ### hasMany
 
 An author has many posts:

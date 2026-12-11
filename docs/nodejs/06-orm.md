@@ -593,6 +593,34 @@ user_id: { type: "foreignKey", references: "User", relatedName: "blog_posts" }
 
 Models must be registered via `BaseModel.registerModel("User", User)` before eager loading can resolve the reference by name.
 
+### Foreign key indexes and constraints
+
+When `createTable()` or a migration from `tina4 generate model` builds the table, it will index every `foreignKey` field column as `idx_<table>_<column>`, on every engine. Without that index, PostgreSQL would scan the whole child table for every join on the column and for every parent you delete, because PostgreSQL never indexes a referencing column on its own. `index: false` leaves the index out.
+
+The database won't refuse an orphan row unless the field asks it to. `constraint: true` adds a real `FOREIGN KEY ... REFERENCES` clause, and `onDelete` picks what happens to the children when a parent row goes:
+
+```typescript
+export class Post extends BaseModel {
+    static tableName = "posts";
+    static fields = {
+        id:        { type: "integer", primaryKey: true, autoIncrement: true },
+        title:     { type: "string", required: true },
+        author_id: { type: "foreignKey", references: "Author", relatedName: "posts",
+                     constraint: true, onDelete: "cascade" },
+    };
+}
+```
+
+`onDelete` takes `"cascade"`, `"set null"`, `"restrict"` or `"no action"` (the default, which writes no clause). It only works alongside `constraint: true`: on its own it throws an `Error`, because nothing would act on it. The constraint is written on PostgreSQL, MySQL, Microsoft SQL Server (MSSQL) and SQLite. Firebird keeps Tina4's no-foreign-key rule, so `constraint: true` there throws `ForeignKeyNotSupportedError` and creates nothing, while the index still goes in. Create the parent table first: if it isn't there yet, `createTable()` returns `false` and logs the missing table's name.
+
+The generator takes the same choice: `--fields "author_id:fk:Author"` indexes the column, and `"author_id:fk:Author:cascade"` adds the constraint too (`set_null`, `restrict` and `no_action` work the same way).
+
+A table that already exists keeps the DDL it was built with. Add the index in a migration:
+
+```sql
+CREATE INDEX idx_posts_author_id ON posts (author_id);
+```
+
 ### hasMany
 
 An author has many posts:
@@ -1458,9 +1486,9 @@ export default async function (req: Tina4Request, res: Tina4Response) {
 
 **Problem:** You save a post with `authorId = 999` and it succeeds, even though no author with ID 999 exists.
 
-**Cause:** SQLite does not enforce foreign key constraints by default. The ORM defines the relationship through `hasMany`/`belongsTo` methods, but the database itself may not enforce it.
+**Cause:** The `foreignKey` field doesn't ask for a constraint. On its own it wires the relationship accessors and indexes the column; the database gets no `FOREIGN KEY`, so nothing stops the orphan.
 
-**Fix:** Enable SQLite foreign keys with `PRAGMA foreign_keys = ON;` in a migration, or validate the foreign key in your route handler before saving.
+**Fix:** Add `constraint: true` to the field (and `onDelete` if children should follow their parent), or add the constraint in a migration for a table that already exists. See [Foreign key indexes and constraints](#foreign-key-indexes-and-constraints).
 
 ### 8. N+1 query problem
 
