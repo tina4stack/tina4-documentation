@@ -29,6 +29,7 @@ TINA4_DATABASE_URL=sqlite:///data/app.db
 TINA4_CORS_ORIGINS=https://yourdomain.com
 TINA4_SECRET=your-long-random-secret-at-least-32-characters
 TINA4_RATE_LIMIT=120
+TINA4_RATE_LIMIT_URL=redis://redis:6379/0
 
 # Performance
 TINA4_TEMPLATE_CACHE_TTL=true
@@ -41,6 +42,7 @@ TINA4_TEMPLATE_CACHE_TTL=true
 | `TINA4_DEBUG` | `true` | `false` | Hides stack traces, disables toolbar |
 | `TINA4_LOG_LEVEL` | `ALL` | `WARNING` | Reduces log noise |
 | `TINA4_CORS_ORIGINS` | Your dev front end (for example `http://localhost:3000`), or empty | Your domain | Only listed origins can call the API from a browser |
+| `TINA4_RATE_LIMIT_URL` | unset (`memory://`) | `redis://redis:6379/0` | The production cluster runs several workers, and with the limiter on `memory://` stops the start there. Redis gives every worker one quota |
 
 ### Sensitive Values
 
@@ -301,10 +303,11 @@ variable lives in one worker and is invisible to the other seven:
 - In-memory sessions. Point `TINA4_SESSION_BACKEND` at the database, Redis or
   Mongo.
 - Rate-limit counters held in a module-level object. Same answer: shared store.
-- Tina4's own rate limiter. It counts in each worker's memory, so with eight
-  workers a client can make roughly eight times `TINA4_RATE_LIMIT` requests a
-  window. That's a known limitation for now. The policy itself is read once,
-  before the workers fork, so a bad `TINA4_RATE_LIMIT` stops the primary.
+- Tina4's own rate limiter. With `TINA4_RATE_LIMIT` on, point
+  `TINA4_RATE_LIMIT_URL` at Redis or Valkey so the workers share one quota.
+  The policy is read once, before the workers fork, so `memory://` in cluster
+  mode, a Redis that doesn't answer, or a bad `TINA4_RATE_LIMIT` stops the
+  primary instead of multiplying the limit by eight.
 - WebSocket connections. A client is connected to ONE worker. Broadcasting from
   another worker will not reach it without a shared backplane.
 

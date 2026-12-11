@@ -43,8 +43,9 @@ TINA4_TEMPLATE_CACHE_TTL=true
 | `TINA4_DEBUG` | `true` | `false` | Hides stack traces, disables toolbar |
 | `TINA4_LOG_LEVEL` | `ALL` | `WARNING` | Reduces log noise |
 | `TINA4_CORS_ORIGINS` | Your dev front end (for example `http://localhost:3000`), or empty | Your domain | Only listed origins can call the API from a browser |
-| `TINA4_RATE_LIMIT` | unset (off) | A number, such as `120` | The server's rate limiter stays off until this is set. A value that isn't a positive whole number stops startup, so check it before you deploy |
-| `TINA4_TRUSTED_PROXIES` | unset | The proxy's address | Forwarded headers count only from a listed proxy |
+| `TINA4_RATE_LIMIT` | unset (off) | A number, such as `120` | The server's rate limiter stays off until this is set (`true` means 240). A value that can't work stops startup, so check it before you deploy |
+| `TINA4_RATE_LIMIT_URL` | unset (`memory://`) | `redis://redis:6379/0` with several workers | `memory://` counts in one process. With the limiter on, `memory://` and `WEB_CONCURRENCY` above 1 stop startup, and so does a Redis that doesn't answer |
+| `TINA4_TRUSTED_PROXIES` | unset | The proxy's address | Forwarded headers count only from a listed proxy. A malformed entry stops startup |
 
 ### Sensitive Values
 
@@ -631,7 +632,7 @@ Uvicorn runs multiple worker processes by default. Configure the count in `.env`
 
 Start with the number of CPU cores on your server. For I/O-heavy applications (database queries, external API calls), double or quadruple the core count. CPU-bound work benefits less from extra workers.
 
-The rate limiter keeps its counts in each worker's memory, so with four workers a client can make up to four times `TINA4_RATE_LIMIT` requests in a window. That's a known limitation for now. Set the limit with your worker count in mind, or add a limit at the proxy as well.
+With the rate limiter on, the workers need one shared count. Point `TINA4_RATE_LIMIT_URL` at Redis or Valkey (`redis://redis:6379/0`) and every worker will take its tokens from the same bucket. Tell Tina4 how many workers you run with `WEB_CONCURRENCY`: with `memory://` and a value above 1, startup stops instead of quietly multiplying the limit. Separate instances behind a load balancer need the same shared URL.
 
 ### Load Balancing with Nginx
 

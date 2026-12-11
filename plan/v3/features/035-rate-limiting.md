@@ -10,9 +10,9 @@
 - Dependants: authentication, static/framework routes, Swagger, proxies,
   multi-worker deployments and response caching
 - Existing ADRs: ADR-0019
-- Shared fixtures: `plan/v3/fixtures/rate_limit_contract.json` version 1
+- Shared fixtures: `plan/v3/fixtures/rate_limit_contract.json` version 1 (written 2026-12-11; its vectors are the oracle where this prose is silent)
 
-- Release boundary: v3 / 3.14.0; parity-breaking corrections are permitted
+- Release boundary: the next 3.13 release (3.13.171), per the 2026-12-08 ruling; parity-breaking corrections are permitted
 - Required follow-up decision: ADR-0049, superseding the changed clauses of
   ADR-0019 rather than silently rewriting it
 - Re-audit date: 2026-08-10
@@ -353,7 +353,7 @@ reread the policy per request.
 
 | Variable | Native value | Default | Rule |
 | --- | --- | --- | --- |
-| `TINA4_RATE_LIMIT` | integer | `240` | Enabled by default with a generous limit (240 per 60s = 4 req/s, confirmed 2026-08-10); `0` disables; any positive safe integer overrides; negative, fractional, boolean or string-after-Feature-1 conversion failure is invalid. |
+| `TINA4_RATE_LIMIT` | integer or on/off | off | **Amended 2026-12-08: OFF by default in all four.** Unset, empty, `0`, `false`, `off`, `no` leave it off; `true`, `on`, `yes` turn it on at 240 per 60s (4 req/s); any positive safe integer turns it on at that limit; negative, fractional or any other string is invalid and stops startup. |
 | `TINA4_RATE_WINDOW` | number seconds | `60` | Finite value greater than zero; fractional seconds are valid for precise windows. It is validated even when a non-empty value accompanies disabled limiting. |
 | `TINA4_RATE_LIMIT_URL` | string URL | `memory://` | Scheme selects the provider. Credentials may come from Feature 1's standard URL/username/password handling. Unknown/unavailable providers fail startup. |
 | `TINA4_TRUSTED_PROXIES` | list of strings | `[]` | Exact IPv4/IPv6 addresses or CIDRs. Native list or Feature 1 comma-string OS form; invalid/empty/mixed entries fail startup. |
@@ -466,7 +466,7 @@ the framework-owned 429 with CORS + `no-store`, and the shared-fixture oracle).
 Governance is already supersede-correct: ADR-0049 supersedes ADR-0019's changed
 clauses (next number after 0048). The four genuine calls:
 
-- **A (OVERRIDE): rate limiting is ON by default.** The audit proposed OFF/opt-in; the
+- **A (OVERRIDE, itself amended 2026-12-08: OFF by default in all four, see ADR-0049): rate limiting is ON by default.** The audit proposed OFF/opt-in; the
   owner chose ON, so every app gets abuse protection out of the box. This makes two
   things mandatory: the health/readiness bypass (already decision 4) and a GENEROUS
   default limit that does not 429 shared-IP (NAT, corporate proxy) or SPA users.
