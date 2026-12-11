@@ -22,9 +22,13 @@
     "fixed. Each rule below is an instance of something that was broken.",
     "",
     "HOW THIS IS CHECKED: see scripts/audit-contract-fixtures.py. An empty 'cases'",
-    "list means OWED - declared, not yet proven."
+    "list means OWED - declared, not yet proven.",
+    "",
+    "Version 2 (3.13.171): a-route-declared-cached-is-response-cached. Each framework",
+    "carries a byte-identical copy of this file in its fixtures folder, and the route",
+    "cache runner reads route_cache_declaration from it."
   ],
-  "version": 1,
+  "version": 2,
   "decided": "2026-08-03",
   "adr": "ADR-0024",
   "invariants": [
@@ -210,6 +214,32 @@
         "response_cache_still_serves_an_anonymous_page_to_a_credentialed_caller"
       ],
       "status": "PROVEN in all four 2026-12-05: tina4-python#399, tina4-php#457, tina4-ruby#228 and tina4-nodejs#271 merged into v3 (python 05803624, php 6f4d67a8, ruby ae8c4c9, nodejs e69e3661), CI green with every case run. Real dispatch, real tokens, real sessions, the real cache backend, no test doubles. Mutation-proved in all four (five mutations each: key by URL only, session not treated as a credential, raw credential in the key, lookup ignoring the credential entry, no anonymous fallback; each turned the suite red)."
+    },
+    {
+      "id": "a-route-declared-cached-is-response-cached",
+      "adr": "ADR-0020 / ADR-0119 (3.13.171, fix on discovery)",
+      "rule": "A GET route declared cached - Python @cached(max_age=N) above or below the route decorator, and .cache() / .cache(ttl) on the route in all four (->cache() in PHP) - goes through the response cache with no middleware listed: the second request for the URL is served from the cache and the handler runs once. The declared TTL is the entry's lifetime (X-Cache-TTL); with none declared it is TINA4_CACHE_TTL (default 60). It is the same response cache with the same rules: a no-store response is never stored, an entry never outlives the response's own freshness (RFC 9111 s4.2.1), and a page carrying a form token bound to the CSRF cookie is never stored (ADR-0119). A route not declared cached is not cached. route_cache_declaration below holds the values the runners use.",
+      "why": "MEASURED 2026-12-11 on real servers at the v3 heads: Python's @cached(max_age=30) and .cache(), PHP's ->cache(), Ruby's .cache and Node's .cache() all set a flag that no dispatch path read, so the documented per-route cache did nothing in any framework (the handler ran on every request). Only the ResponseCache middleware cached.",
+      "suites": {
+        "python": "tests/test_route_cache_declaration.py",
+        "php": "tests/RouteCacheDeclarationTest.php",
+        "ruby": "spec/route_cache_declaration_spec.rb",
+        "nodejs": "test/routeCacheDeclaration.test.ts"
+      },
+      "cases": [
+        "a route declared cached is served from the response cache",
+        "a route declared cached keeps its own ttl",
+        "a route declared cached without a ttl uses the default ttl",
+        "a route declared cached never stores a no store response",
+        "a route declared cached keeps a response no longer than its own max age",
+        "a route declared cached never stores a page with a cookie bound form token",
+        "a route not declared cached is not cached"
+      ]
     }
-  ]
+  ],
+  "route_cache_declaration": {
+    "declared_ttl": 30,
+    "default_ttl": 60,
+    "response_max_age": 5
+  }
 }

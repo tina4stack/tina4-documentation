@@ -232,7 +232,7 @@ async def route_a(request, response):
 async def route_b(request, response):
     return response({"ok": True})
 
-# 3. The @cached decorator for a per-route TTL override
+# 3. The @cached decorator: no middleware needed, its own TTL (above or below @get)
 @cached(max_age=120)
 @get("/api/c")
 async def route_c(request, response):
