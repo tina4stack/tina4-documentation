@@ -276,6 +276,11 @@ hook cannot cancel cleanup already owed to outer layers. That is why
 the before table cannot be copied mechanically into the after phase. A throw or
 invalid return is logged with middleware identity and hook, changes the final
 response to the canonical 500, and still permits every remaining owed unwind.
+The 500 replaces the representation only: the old body's Content-Type,
+Content-Length and Content-Disposition go, and every other field already set
+(cookies, security and CORS headers, headers the handler or a hook added) stays
+(`middleware_contract.json` MW-A09). A failed handler is different: its own
+changes are discarded first (ADR-0050, RT-J08).
 
 ## Inputs and outputs
 
