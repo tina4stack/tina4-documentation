@@ -1,6 +1,6 @@
 ---
 name: tina4-developer-php
-updated_for_version: 3.13.165
+updated_for_version: 3.13.170
 description: >
   Use whenever a developer is building a PHP application with the Tina4 framework (tina4-php).
   Trigger when the user wants to create routes, define ORM models, write Frond templates, set up
@@ -790,6 +790,14 @@ When helping a developer build with Tina4 PHP, always follow these:
        $users = $result["body"];
    }
    ```
+
+8. **A foreign key field makes no foreign key in the database, PostgreSQL included.**
+   `$foreignKeys` wires the relationship accessors and stops there: Tina4 writes no
+   `REFERENCES` or `ON DELETE` clause on any engine, and PostgreSQL won't add one for you. Without
+   a constraint, a parent row can be deleted under its children and a foreign key column can
+   point at nothing. When the database must enforce the link, write the constraint in a
+   migration, and on PostgreSQL index the column in the same migration, since PostgreSQL never
+   indexes a referencing column by itself. The example is in `references/data-and-orm.md`.
 
 ### Authentication — Do It Right, Don't Reach for `->noAuth()`
 

@@ -183,6 +183,23 @@ post   = Post.find_by_id(1)
 author = post.user         # the post's author (belongs_to)
 ```
 
+**The database gets no foreign key from this.** `foreign_key_field` is read-side only: it wires the
+accessors, and Tina4 writes no `REFERENCES` or `ON DELETE` clause on any engine. Don't assume
+PostgreSQL fills the gap, because it doesn't. A user can be deleted out from under their posts, and a
+`user_id` can point at a row that isn't there. When the database must hold the link, write the
+constraint in a migration. On PostgreSQL, add the index in the same migration: PostgreSQL never
+indexes the referencing column for you (MySQL's InnoDB does), so without it every join on
+`user_id`, and every delete of a user, scans the whole posts table.
+
+```sql
+-- migrations/000005_posts_user_foreign_key.sql
+ALTER TABLE posts ADD CONSTRAINT fk_posts_user
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE;
+CREATE INDEX idx_posts_user_id ON posts (user_id);
+```
+
+Leave out `ON DELETE CASCADE` if a user's posts should block the delete instead.
+
 `has_one`, `has_many`, and `belongs_to` are all available. Prevent N+1 with eager loading:
 `User.all(include: ["posts"])` or `User.find(1, include: ["posts"])`.
 

@@ -1,6 +1,6 @@
 ---
 name: tina4-developer-nodejs
-updated_for_version: 3.13.165
+updated_for_version: 3.13.170
 description: >
   Use whenever a developer is building a Node.js / TypeScript application with the Tina4 framework
   (the `tina4-nodejs` package). Trigger when the user wants to create file-based routes, define ORM
@@ -711,6 +711,14 @@ The genuine technical limits — keep them:
    `d-flex`) — it ships in `public/css/`, no CDN or npm. **No inline styles**: if you catch yourself
    writing `style="..."`, make a CSS class instead. (Browser-side JS and reactive components are the
    `tina4-js` skill's domain.)
+
+8. **A foreign key field makes no foreign key in the database, PostgreSQL included.**
+   A `foreignKey` field wires the relationship accessors and stops there: Tina4 writes no
+   `REFERENCES` or `ON DELETE` clause on any engine, and PostgreSQL won't add one for you. Without
+   a constraint, a parent row can be deleted under its children and a foreign key column can
+   point at nothing. When the database must enforce the link, write the constraint in a
+   migration, and on PostgreSQL index the column in the same migration, since PostgreSQL never
+   indexes a referencing column by itself. The example is in `references/data-and-orm.md`.
 
 ### Authentication — Secure by Default, Don't Open Write Routes Casually
 
