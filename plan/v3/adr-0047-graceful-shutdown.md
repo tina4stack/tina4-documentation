@@ -38,8 +38,10 @@ primary. Takes effect in 3.13.171. Ruling: `plan/v3/settle-proposed-adrs.md` (20
       `gracefulShutdown.test` "teardown throw ... code=null signal=SIGTERM" CI failure
 
 ## Commits
-- python 6a39be6c shutdown: one budget, one coordinator, LIFO hooks (ADR-0047)
-- nodejs 6f7f7446 server: drain the production cluster when its primary is signalled
-- php db8dd5bf, ruby b8b9d52 (see the PRs)
+- python 6a39be6c shutdown: one budget, one coordinator, LIFO hooks (ADR-0047); a7fac7e4 split the budget module (tina4-python#419)
+- php db8dd5bf shutdown: one budget, one coordinator, LIFO hooks; 54ee3248 split ShutdownLifecycle (tina4-php#481)
+- ruby b8b9d52 shutdown: one budget, one coordinator, LIFO hooks; 9af59e9 fold the forced close into shutdown(abort:) (tina4-ruby#248)
+- nodejs 6f7f7446 drain the production cluster when its primary is signalled; 42dc6604 one budget, one coordinator, LIFO hooks; dfca14e3 real readiness in gracefulShutdown.test (tina4-nodejs#289)
+- docs c32bbabe contracts: shutdown_contract.json for ADR-0047 (tina4-documentation#259)
 
 ## Status: In Progress
