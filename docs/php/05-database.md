@@ -70,9 +70,30 @@ TINA4_DATABASE_URL=firebird://SYSDBA:masterkey@localhost:3050/ignored
 
 The env override wins over whatever path is in the URL.
 
-### Firebird: Dual-Driver Support
+### Firebird: Two Drivers, One URL
 
-The Firebird adapter works with either the `ibase_*` or `fbird_*` PHP functions. It auto-detects which set is available at connection time. If you have `ext-interbase` installed, it uses `ibase_*`. If you have the newer `fbird_*` functions, it uses those instead. No configuration needed -- install whichever extension is available for your platform and the adapter picks it up.
+PHP reaches Firebird through one of two extensions, and Tina4 will use either:
+
+- **`ext-interbase`** - the native `ibase_*` / `fbird_*` functions. It left PHP core in 7.4 and lives on as the maintained PECL source at FirebirdSQL/php-firebird, which builds and runs on PHP 8. Some distro packages named `interbase` ship only `pdo_firebird`, so check `php -m` lists `interbase`.
+- **`pdo_firebird`** - the PDO driver that most PHP builds can enable.
+
+When a `firebird://` connection opens, the factory picks the driver for you:
+
+| Situation | Driver used |
+|---|---|
+| `ext-interbase` loaded and it connects | native (`ibase_*` / `fbird_*`) |
+| `ext-interbase` loaded but the connect fails, `pdo_firebird` present | `pdo_firebird`, with a warning naming the native error |
+| `ext-interbase` missing, `pdo_firebird` present | `pdo_firebird` |
+| neither present | an error naming both extensions |
+
+Force one when the automatic choice is wrong for your machine:
+
+```bash
+TINA4_FIREBIRD_DRIVER=pdo          # or interbase
+TINA4_DATABASE_URL=firebird://SYSDBA:masterkey@localhost:3050/employee?driver=pdo   # one connection only
+```
+
+A forced driver that isn't installed raises straight away rather than quietly using the other one. Both paths run against a real Firebird 5 in Tina4's own CI: the `firebird` job builds `ext-interbase` from source on PHP 8.2, refuses to continue unless it loads, and runs the native and `pdo_firebird` suites side by side.
 
 ### Separate Credentials
 
