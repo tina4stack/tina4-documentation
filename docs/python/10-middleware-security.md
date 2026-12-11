@@ -1019,6 +1019,16 @@ This happens automatically. No configuration. No extra code.
 
 The token is cryptographically valid. But it belongs to the wrong session. The binding catches it.
 
+#### Visitors Without a Session
+
+A first-time visitor on a public contact form has no session yet, and from 3.13.171 Tina4 won't store one just to bind a token. When `form_token()` renders for that visitor, the framework sets a `tina4_csrf` cookie instead: a random value signed with `TINA4_SECRET`, sent `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` on HTTPS, and kept only until the browser closes. The token carries a keyed hash of that value, never the value itself.
+
+When the form posts back, the CSRF middleware checks the cookie's signature and that its value matches the token. A missing cookie, a cookie that's been altered or one belonging to another visitor gets the same 403 `CSRF_INVALID`. Nothing lands in the session store, so a busy public page no longer writes one session per visitor. A visitor who blocks cookies can't submit an anonymous form, just as they couldn't with a session.
+
+If the visitor already has a session, the token stays bound to it and no `tina4_csrf` cookie is sent.
+
+A page that issues that cookie belongs to one visitor, so it's never cached. The response goes out with `Cache-Control: no-store`, replacing any `Cache-Control` the route set, and the response cache refuses to store it even on a cached route. Otherwise the next visitor would get the first visitor's token and a 403 on submit.
+
 ---
 
 ### 4. Security Headers
@@ -1033,6 +1043,7 @@ Every response from Tina4 carries security headers. The `SecurityHeadersMiddlewa
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | Limits referrer data sent to external sites. Protects internal URLs from leaking. |
 | `X-XSS-Protection` | `0` | Disabled. Modern CSP replaces this legacy header. Keeping it on can introduce vulnerabilities. |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | Disables browser APIs your app does not need. |
+| `Cross-Origin-Opener-Policy` | `same-origin-allow-popups` | Cuts the window link to a cross-origin opener. Popups the page opens (OAuth, payments) can still post back. Set with `TINA4_COOP`. |
 
 #### HSTS - Enforcing HTTPS
 
@@ -1043,6 +1054,26 @@ TINA4_HSTS=31536000
 ```
 
 This sets a one-year HSTS policy with `includeSubDomains`. Once a browser sees this header, it refuses to connect over HTTP, even if the user types `http://`.
+
+#### Cross-Origin Isolation - COEP (opt-in)
+
+`SharedArrayBuffer` and WebAssembly threads only switch on in a page the browser treats as cross-origin isolated. Two headers get it there: `Cross-Origin-Opener-Policy: same-origin` and a `Cross-Origin-Embedder-Policy`. Tina4 won't send the second one until you ask, because the browser will then refuse every cross-origin image, script or frame that hasn't agreed to be embedded.
+
+```bash
+TINA4_COOP=same-origin
+TINA4_COEP=require-corp     # or credentialless
+```
+
+| `TINA4_COEP` | What the browser will do |
+|---|---|
+| _(unset or blank)_ | No header. Cross-origin resources load as they always did. |
+| `require-corp` | Load a cross-origin resource only if it sends `Cross-Origin-Resource-Policy` or passes CORS. |
+| `credentialless` | Load cross-origin resources without cookies, unless they pass CORS. |
+| `unsafe-none` | Sent as written. The browser behaves as if there were no header. |
+
+If the value is anything else, the server sends no header and logs one warning that names the value and the three that work. Every request is still served. A browser reads a value it doesn't recognise as `unsafe-none`, so sending it would only make the page look isolated when it isn't. A route that sets `Cross-Origin-Embedder-Policy` itself keeps its own value.
+
+Open the browser console and check `window.crossOriginIsolated`: it reads `true` once both headers are in place.
 
 #### Customising Headers
 
