@@ -113,7 +113,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` / `X-Forwarded-Host` headers are believed. Empty means the direct peer is always treated as the client. It decides the client address the rate limiter counts, the session cookie's `Secure` flag, HSTS and the CORS same-origin check. |
+| `TINA4_TRUSTED_PROXIES` | _(empty)_ | A comma list or a JSON array of exact proxy addresses or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` / `X-Forwarded-Host` headers are believed. Empty means the direct peer is always treated as the client. It decides the client address the rate limiter counts, the session cookie's `Secure` flag, HSTS and the CORS same-origin check. A malformed entry (an empty member, a port, brackets, a zone id, a hostname, a zero-padded octet, a bad prefix, or a value mixing the two forms) stops the boot with `Tina4::RateLimitConfigError`. A malformed `X-Forwarded-For` from a listed proxy is ignored as a whole and the proxy's own address is the client. |
 | `TINA4_ALLOW_PRIVATE_REQUESTS` | _(off)_ | Server-Side Request Forgery (SSRF) opt-out. Off by default, so outbound fetches to private, loopback and link-local addresses are refused. Set truthy only in a trusted internal deployment. |
 
 ---
@@ -122,8 +122,9 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | _(unset: off)_ | Setting it switches the global limiter on at boot: maximum requests per window per client address. `false`, `0`, `no` or `off` switches every limiter off. Any other value that isn't a positive whole number stops the boot with `Tina4::RateLimitConfigError`. Health and readiness probes are never counted. Counts are per process. |
-| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. A value that isn't a positive whole number stops the boot. |
+| `TINA4_RATE_LIMIT` | _(unset: off)_ | Off until you set it. `true`, `on` or `yes` turn the global limiter on at boot at 240 requests per window per client address; a positive whole number turns it on at that limit. Unset, empty, `0`, `false`, `off` or `no` leave it off, and an explicit off also stands down any `Tina4::RateLimiterMiddleware` you attached (logged once). Anything else stops the boot with `Tina4::RateLimitConfigError`. Health and readiness probes are never counted. |
+| `TINA4_RATE_WINDOW` | `60` | Window in seconds, a plain decimal above zero (`0.5` works, `1e2` and `.5` don't). Checked even while the limiter is off; a bad value stops the boot. |
+| `TINA4_RATE_LIMIT_URL` | `memory://` | Where the buckets live. `memory://` counts in this one process. `redis://` or `valkey://` shares one quota between workers: `redis://[[user]:password@]host[:port][/db][?prefix=name]` (port 6379, db 0, prefix `tina4:rl` by default). With the limiter on, `memory://` with `WEB_CONCURRENCY` above 1 and an unreachable Redis at startup stop the boot. If Redis stops answering later, requests are let through, one error is logged a minute, and `Tina4::RateLimiter.degraded?` reports `true` until it answers. It never falls back to memory. |
 
 ---
 

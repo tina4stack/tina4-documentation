@@ -237,24 +237,33 @@ The `X-Content-Type-Options: nosniff` and `X-XSS-Protection: 0` headers are alwa
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | _(unset: off)_, Node.js `100` | Maximum requests per window per client address. In Python, PHP and Ruby, setting it switches the limiter on; unset means off. Node.js runs the limiter by default at 100. `false`, `0`, `no` or `off` switch it off (logged once). |
-| `TINA4_RATE_WINDOW` | `60` | Window duration in seconds. |
+| `TINA4_RATE_LIMIT` | _(unset: off)_ | Off in all four frameworks until you set it. Unset, empty, `0`, `false`, `off` or `no` leave it off (an explicit off also stands down any rate-limit middleware you attached, logged once). `true`, `on` or `yes` turn it on at 240 requests per window per client address. A positive whole number turns it on at that limit. Anything else stops startup with a `RateLimitConfigError` naming the setting. |
+| `TINA4_RATE_WINDOW` | `60` | Window in seconds, a plain decimal above zero (`0.5` works, `1e2` and `.5` don't). Checked even while the limiter is off. |
+| `TINA4_RATE_LIMIT_URL` | `memory://` | Where the buckets live. `memory://` counts in one process. `redis://` or `valkey://` shares one quota between workers: `redis://[[user]:password@]host[:port][/db][?prefix=name]` (port 6379, db 0, prefix `tina4:rl` by default). |
 
-The rate limiter adds three headers to every response:
+The limiter is a token bucket per client address. The limit is the burst, tokens come back at limit/window a second, and a refused request takes no token.
+
+Every allowed response carries three headers. `X-RateLimit-Reset` is the Unix time the bucket will be full again, not a number of seconds:
 
 ```
-X-RateLimit-Limit: 100
+X-RateLimit-Limit: 240
 X-RateLimit-Remaining: 85
-X-RateLimit-Reset: 60
+X-RateLimit-Reset: 1767225645
 ```
 
-When the limit is exceeded, the server returns `429 Too Many Requests`.
+When a client runs out, the server answers `429` with `Retry-After`, `Cache-Control: no-store`, the CORS headers for an allowed origin, and this body (no body for `HEAD`):
 
-The policy is read once, at startup. A `TINA4_RATE_LIMIT` or `TINA4_RATE_WINDOW` that isn't a positive whole number stops the start with a `RateLimitConfigError` that names the setting (under PHP-FPM, Apache or `php -S`, every request answers 500 instead). Health and readiness probes are never counted.
+```json
+{"error":"Too Many Requests","status":429,"retry_after":17}
+```
 
-The global limiter runs before route matching and the auth gate, so 404s and failed sign-ins count against it. That makes it the one to lean on to slow down password guessing. The client address comes from forwarding headers only when the peer is listed in `TINA4_TRUSTED_PROXIES`.
+The policy is read once, at startup. A setting that can't work stops the start with a `RateLimitConfigError` that names it (under PHP-FPM, Apache, CGI or `php -S`, every request answers 500 instead). With the limiter on, two more things stop the start: `memory://` with more than one worker (`WEB_CONCURRENCY` above 1, Node.js's production cluster, PHP under php-fpm, Apache, CGI or `php -S`, or a PHP `TINA4_SERVE_WORKERS` pool), and a Redis or Valkey that doesn't answer. Several workers need a shared `TINA4_RATE_LIMIT_URL`, or one worker.
 
-Python, Ruby and Node.js keep the counts in each process, so with several workers a client gets the limit once per worker. This is a known limitation. PHP keeps the counts in the shared cache (Redis, Valkey or Memcached) or, without one, in a locked file per client under `data/ratelimit/`.
+If Redis stops answering after startup, requests will be let through, one error is logged a minute, and the limiter reports itself degraded until Redis is back: `is_degraded()` in `tina4_python.core.rate_limiter`, `\Tina4\Middleware\RateLimit::isDegraded()`, `Tina4::RateLimiter.degraded?`, or `isRateLimitDegraded()` in Node.js. It never falls back to memory.
+
+The global limiter counts every request once, before route matching and the auth gate, so a 404, a `HEAD`, a bare `OPTIONS` and a failed sign-in all count. That makes it the one to lean on to slow down password guessing. Only the exact health and readiness paths (`/__health`, `/health`, `/__ready`, `/ready`, or your `TINA4_HEALTH_PATH` and `TINA4_READINESS_PATH`) and a valid CORS preflight are never counted. `RateLimiterMiddleware`, and a limiter created with no numbers, share the global buckets and never count a request twice. A limiter given its own numbers is that route's own limit, on top of the global one.
+
+The client address comes from forwarding headers only when the peer is listed in `TINA4_TRUSTED_PROXIES`.
 
 ### Sessions
 
@@ -264,7 +273,7 @@ Python, Ruby and Node.js keep the counts in each process, so with several worker
 | `TINA4_SESSION_PATH` | `data/sessions` | Directory for file-based sessions. Relative to the project root. |
 | `TINA4_SESSION_TTL` | `3600` | Session expiry in seconds. `0` means the session never expires, and its cookie lasts for the browser session. A negative, decimal or text value uses 3600 and logs one warning. |
 | `TINA4_SESSION_SECURE` | `false` | `true` always sets the cookie's `Secure` flag. Otherwise it is set when the request arrived over HTTPS, read from `X-Forwarded-Proto` only when the peer is listed in `TINA4_TRUSTED_PROXIES`. |
-| `TINA4_TRUSTED_PROXIES` | _(none)_ | Comma-separated proxy addresses whose forwarded headers are believed. They decide the cookie's `Secure` flag, HSTS, the CORS same-origin check and the client address the rate limiter sees. |
+| `TINA4_TRUSTED_PROXIES` | _(none)_ | Proxy addresses whose forwarded headers are believed, as a comma list or a JSON array of exact addresses or Classless Inter-Domain Routing (CIDR) ranges (`10.0.0.5/8` names `10.0.0.0/8`). They decide the cookie's `Secure` flag, HSTS, the CORS same-origin check and the client address the rate limiter sees. A malformed entry (empty member, port, brackets, zone id, hostname, zero-padded octet, bad prefix, or a value mixing the two forms) stops startup. A malformed `X-Forwarded-For` from a trusted proxy is ignored as a whole and the proxy's own address is the client. |
 | `TINA4_SESSION_SAMESITE` | `Lax` | SameSite cookie attribute. Options: `Strict`, `Lax`, `None`. |
 
 #### Redis/Valkey Session Backend
@@ -451,7 +460,7 @@ Everything else uses sensible defaults:
 - File-based queue
 - In-memory response cache
 - CORS allows all origins
-- No rate limit, except on Node.js (100 requests a minute); set `TINA4_RATE_LIMIT` to switch it on
+- No rate limit; set `TINA4_RATE_LIMIT` to switch it on
 - No CSRF form-token check; set `TINA4_CSRF=true` to switch it on
 - Security headers active
 
@@ -538,6 +547,7 @@ TINA4_CORS_MAX_AGE=86400
 # --- Rate Limiting ---
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
+# TINA4_RATE_LIMIT_URL=redis://redis:6379/0   # needed with more than one worker
 
 # --- Logging ---
 TINA4_LOG_LEVEL=ERROR
@@ -607,7 +617,7 @@ TINA4_SWAGGER_VERSION=1.0.0
 | 2 | DB query cache |
 | 5 | CORS |
 | 5 | Security headers |
-| 2 | Rate limiter |
+| 3 | Rate limiter |
 | 3 | Logging |
 | 14 | Sessions (base + Redis + Valkey + MongoDB) |
 | 15 | Queue (base + RabbitMQ + Kafka + MongoDB) |
@@ -619,8 +629,8 @@ TINA4_SWAGGER_VERSION=1.0.0
 | 3 | WebSocket |
 | 2 | Services |
 | 1 | Dev mailbox |
-| **84** | **Total** |
+| **86** | **Total** |
 
 Every variable follows the same priority chain: constructor > `.env` > default. Every boolean is interpreted consistently across all four frameworks. Every variable has a sensible default that works for development without any configuration.
 
-One file. Eighty-four knobs. Turn what you need. Leave the rest alone.
+One file. Eighty-six knobs. Turn what you need. Leave the rest alone.
