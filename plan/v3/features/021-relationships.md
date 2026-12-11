@@ -84,6 +84,11 @@ No provider abstraction; the relationship types are fixed.
 
 - REL-DEC-01 (proposed): decide the cascade story (REL-NO-CASCADE) - emit real FK constraints or document
   read-side-only + stop Python's `on_delete` silently no-op'ing. This is the biggest relationship call.
+  **Superseded in part by [ADR-0122](../decisions/ADR-0122.md) (owner, 2026-12-11, 3.13.171):** read-side-only
+  still holds for a field that does not opt in. A field with `constraint=True` (PHP `'constraint' => true`, Ruby
+  `constraint: true`, Node `constraint: true`) gets a real `FOREIGN KEY ... REFERENCES` with an optional
+  `on_delete` on PostgreSQL, MySQL, MSSQL and SQLite, and raises on Firebird. Every foreign key column is now
+  indexed by default (`index=False` opts out). Fixture: `foreign_key_contract.json`.
 - REL-DEC-02 (proposed): make Node's documented declarative auto-wire actually work + add lazy loading
   (REL-NODE-AUTOWIRE-DEAD) - Node declarative relationships are non-functional today; apply the soft-delete
   filter to traversal (REL-SOFTDELETE-TRAVERSAL); bound the eager IN list + make the lazy cap explicit
