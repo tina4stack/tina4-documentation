@@ -69,6 +69,7 @@ This chapter lists every variable the PHP framework reads, grouped by subsystem.
 | `TINA4_DATABASE_URL` | `sqlite:///data/app.db` | Connection URL. Scheme selects the driver: `sqlite`, `postgres`, `mysql`, `mssql`, `sqlserver`, `firebird`. |
 | `TINA4_DATABASE_USERNAME` | _(empty)_ | Overrides the username embedded in `TINA4_DATABASE_URL`. |
 | `TINA4_DATABASE_PASSWORD` | _(empty)_ | Overrides the password embedded in `TINA4_DATABASE_URL`. |
+| `TINA4_FIREBIRD_DRIVER` | _(auto)_ | Which PHP driver a Firebird connection uses. Unset, Tina4 uses `ext-interbase` (`ibase_*`/`fbird_*`) when it's loaded and falls back to `pdo_firebird` when it's missing or can't connect. `pdo` or `interbase` forces one; `?driver=pdo` on the URL does the same for one connection. |
 | `TINA4_DATABASE_FIREBIRD_PATH` | _(empty)_ | Overrides the database path/alias parsed from `TINA4_DATABASE_URL` for Firebird. Useful for Windows backslash paths and split-config setups. |
 | `TINA4_DATABASE_URL` | _(empty)_ | Legacy alias for `TINA4_DATABASE_URL`. Prefer `TINA4_DATABASE_URL` in new projects. |
 | `TINA4_AUTOCOMMIT` | `true` | Standalone writes auto-commit on their own connection (durable + visible across a pool); explicit transactions stay atomic. Set `false` for strict manual-commit mode. |
@@ -103,6 +104,7 @@ This chapter lists every variable the PHP framework reads, grouped by subsystem.
 | `TINA4_REFERRER_POLICY` | `strict-origin-when-cross-origin` | `Referrer-Policy` header. |
 | `TINA4_PERMISSIONS_POLICY` | _(empty)_ | `Permissions-Policy` header. Example: `geolocation=(), microphone=()`. |
 | `TINA4_COOP` | `same-origin-allow-popups` | `Cross-Origin-Opener-Policy` header. The default keeps OAuth and payment popups working; set `same-origin` for a fully isolated context (pairs with a COEP header to unlock `SharedArrayBuffer`). |
+| `TINA4_COEP` | _(unset)_ | `Cross-Origin-Embedder-Policy` header, off until you set it. `require-corp` or `credentialless` (with `TINA4_COOP=same-origin`) makes the page cross-origin isolated, which `SharedArrayBuffer` and WASM threads need; `unsafe-none` is sent as written. Any other value sends no header and logs one warning naming it. |
 
 ---
 
@@ -112,7 +114,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` headers are believed. Empty means the direct peer is always treated as the client. Only a listed proxy's `X-Forwarded-Proto` sets the session cookies' `Secure` flag, HSTS and the CORS same-origin check, and the rate limiter tells clients apart only through a listed proxy. |
+| `TINA4_TRUSTED_PROXIES` | _(empty)_ | A comma list or a JSON array of exact proxy addresses or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` headers are believed. Empty means the direct peer is always treated as the client. Only a listed proxy's `X-Forwarded-Proto` sets the session cookies' `Secure` flag, HSTS and the CORS same-origin check, and the rate limiter tells clients apart only through a listed proxy. A malformed entry (an empty member, a port, brackets, a zone id, a hostname, a zero-padded octet, a bad prefix, or a value mixing the two forms) throws a `RateLimitConfigError`, the same as a bad rate-limit setting. A malformed `X-Forwarded-For` from a listed proxy is ignored as a whole and the proxy's own address is the client. |
 | `TINA4_ALLOW_PRIVATE_REQUESTS` | _(off)_ | Server-Side Request Forgery (SSRF) opt-out. Off by default, so outbound fetches to private, loopback and link-local addresses are refused. Set truthy only in a trusted internal deployment. |
 
 ---
@@ -121,8 +123,9 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | _(unset: off)_ | Maximum requests per window per IP. Setting it switches the global limiter on. `false`, `0`, `no` or `off` switches every limiter off (logged once). Any other value that isn't a positive whole number throws `RateLimitConfigError`: the built-in server doesn't start, and under a web server every request answers 500. |
-| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. Must be a positive whole number, or the start fails the same way. |
+| `TINA4_RATE_LIMIT` | _(unset: off)_ | Off until you set it. `true`, `on` or `yes` turn the global limiter on at 240 requests per window per IP; a positive whole number turns it on at that limit. Unset, empty, `0`, `false`, `off` or `no` leave it off, and an explicit off also stands down any `RateLimiterMiddleware` you attached (logged once). Anything else throws `RateLimitConfigError`: the built-in server doesn't start, and under a web server every request answers 500. |
+| `TINA4_RATE_WINDOW` | `60` | Window in seconds, a plain decimal above zero (`0.5` works, `1e2` and `.5` don't). Checked even while the limiter is off; a bad value fails the same way. |
+| `TINA4_RATE_LIMIT_URL` | `memory://` | Where the buckets live. `memory://` counts in this one process. `redis://` or `valkey://` shares one quota between workers: `redis://[[user]:password@]host[:port][/db][?prefix=name]` (port 6379, db 0, prefix `tina4:rl` by default). With the limiter on, `memory://` under php-fpm, Apache, CGI or `php -S` (every request is a fresh process), or with `TINA4_SERVE_WORKERS` or `WEB_CONCURRENCY` above 1, and an unreachable Redis at startup fail the same way. If Redis stops answering later, requests are let through, one error is logged a minute, and `\Tina4\Middleware\RateLimit::isDegraded()` reports `true` until it answers. It never falls back to memory. |
 
 ---
 

@@ -59,7 +59,7 @@ if cors.is_preflight(request):
 
 ### RateLimiter
 
-The rate limiter prevents abuse by limiting how many requests a single IP can make in a sliding time window. It uses an in-memory store that is thread-safe.
+The rate limiter stops one client from flooding your API. It keeps a token bucket per client address: the limit is the burst, and tokens come back at limit/window a second. A refused request takes no token.
 
 The server's limiter stays off until you set `TINA4_RATE_LIMIT` in `.env`:
 
@@ -68,14 +68,14 @@ TINA4_RATE_LIMIT=60
 TINA4_RATE_WINDOW=60
 ```
 
-This allows 60 requests per 60-second window per IP address. `TINA4_RATE_WINDOW` defaults to 60 seconds. When a client exceeds the limit, they receive a `429 Too Many Requests` response with a `Retry-After` header.
+That allows a burst of 60 requests per IP address, refilled over 60 seconds. `TINA4_RATE_LIMIT=true` uses 240, and `TINA4_RATE_WINDOW` defaults to 60 seconds. When a client runs out, it gets a `429 Too Many Requests` with a `Retry-After` header.
 
-Rate limit headers are included in every counted response:
+Every allowed response carries the rate-limit headers. `X-RateLimit-Reset` is the Unix time the bucket will be full again:
 
 ```
 X-RateLimit-Limit: 60
 X-RateLimit-Remaining: 57
-X-RateLimit-Reset: 60
+X-RateLimit-Reset: 1767225645
 ```
 
 You can use the `RateLimiter` class directly for custom rate limiting logic:
@@ -83,20 +83,20 @@ You can use the `RateLimiter` class directly for custom rate limiting logic:
 ```python
 from tina4_python.core.middleware import RateLimiter
 
-limiter = RateLimiter()
+limiter = RateLimiter(60, 60)
 
 allowed, info = limiter.check(request.ip)
 if not allowed:
     return response.json({
         "error": "Too many requests",
-        "retry_after": info["reset"]
+        "retry_after": info["retry_after"]
     }, 429)
 
 # Add rate limit headers to the response
 limiter.apply_headers(response, info)
 ```
 
-A bare `RateLimiter()` reads `TINA4_RATE_LIMIT` and `TINA4_RATE_WINDOW` (100 requests per 60 seconds when they're unset); `RateLimiter(5, 60)` uses the numbers you give it. The server's own limiter is a separate thing: it runs only when `TINA4_RATE_LIMIT` is set, as the Rate Limiting section below explains.
+`RateLimiter(60, 60)` is a limit of its own, with its own buckets, on top of the global one. A bare `RateLimiter()` is the global policy: it counts in the server's own buckets, and through `apply()` or `RateLimiterMiddleware` it never counts a request the server already counted. An explicit `TINA4_RATE_LIMIT=false` makes `apply()` and `RateLimiterMiddleware` let every request through; `check()` counts whatever you hand it.
 
 ---
 
@@ -124,7 +124,7 @@ async def my_middleware(request, response, next_handler):
 
 ### Class-Based Middleware
 
-Class-based middleware uses a naming convention: static methods prefixed with `before_` run before the route handler, and methods prefixed with `after_` run after it. Each method receives `(request, response)` and returns `(request, response)`.
+Class-based middleware uses a naming convention: static methods prefixed with `before_` run before the route handler, and methods prefixed with `after_` run after it. Each method receives `(request, response)`.
 
 ```python
 class MyMiddleware:
@@ -138,10 +138,12 @@ class MyMiddleware:
     def after_cleanup(request, response):
         """Runs after the route handler."""
         print("After handler")
-        return request, response
+        return None   # keep the response; return a Response to replace it
 ```
 
-If a `before_*` method returns a response with an error status (>= 400), the route handler is skipped entirely. This is short-circuiting.
+What a hook returns decides what happens next (ADR-0045). A `before_*` method that returns a Response answers with it and the handler is skipped; `False` refuses with a 403 (or the response it already set); `None` continues. The `(request, response)` pair also continues, but it does not swap objects: change the request and response in place. After `None` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
+
+An `after_*` method changes the response in place and returns `None`, or returns a Response to replace it. Anything else, `False` and the pair included, is a logged 500. Every `after_*` method runs, whatever an earlier one returned.
 
 ### Example: Request Timer (Class-Based)
 
@@ -158,7 +160,7 @@ class TimingMiddleware:
     def after_add_timing(request, response):
         elapsed = time.time() - getattr(request, "_start_time", time.time())
         response.add_header("X-Response-Time", f"{elapsed:.3f}s")
-        return request, response
+        return None   # keep the response; return a Response to replace it
 ```
 
 ### Example: Request Logger (Function-Based)
@@ -191,7 +193,7 @@ class SecurityHeaders:
         response.add_header("X-Frame-Options", "DENY")
         response.add_header("X-XSS-Protection", "1; mode=block")
         response.add_header("Strict-Transport-Security", "max-age=31536000")
-        return request, response
+        return None   # keep the response; return a Response to replace it
 ```
 
 ### Example: JSON Content-Type Enforcer (Function-Based)
@@ -224,7 +226,7 @@ class RequestIdMiddleware:
     @staticmethod
     def after_add_header(request, response):
         response.add_header("X-Request-ID", getattr(request, "request_id", ""))
-        return request, response
+        return None   # keep the response; return a Response to replace it
 ```
 
 ### Example: Input Sanitization (Class-Based)
@@ -1043,6 +1045,7 @@ Every response from Tina4 carries security headers. The `SecurityHeadersMiddlewa
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | Limits referrer data sent to external sites. Protects internal URLs from leaking. |
 | `X-XSS-Protection` | `0` | Disabled. Modern CSP replaces this legacy header. Keeping it on can introduce vulnerabilities. |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | Disables browser APIs your app does not need. |
+| `Cross-Origin-Opener-Policy` | `same-origin-allow-popups` | Cuts the window link to a cross-origin opener. Popups the page opens (OAuth, payments) can still post back. Set with `TINA4_COOP`. |
 
 #### HSTS - Enforcing HTTPS
 
@@ -1053,6 +1056,26 @@ TINA4_HSTS=31536000
 ```
 
 This sets a one-year HSTS policy with `includeSubDomains`. Once a browser sees this header, it refuses to connect over HTTP, even if the user types `http://`.
+
+#### Cross-Origin Isolation - COEP (opt-in)
+
+`SharedArrayBuffer` and WebAssembly threads only switch on in a page the browser treats as cross-origin isolated. Two headers get it there: `Cross-Origin-Opener-Policy: same-origin` and a `Cross-Origin-Embedder-Policy`. Tina4 won't send the second one until you ask, because the browser will then refuse every cross-origin image, script or frame that hasn't agreed to be embedded.
+
+```bash
+TINA4_COOP=same-origin
+TINA4_COEP=require-corp     # or credentialless
+```
+
+| `TINA4_COEP` | What the browser will do |
+|---|---|
+| _(unset or blank)_ | No header. Cross-origin resources load as they always did. |
+| `require-corp` | Load a cross-origin resource only if it sends `Cross-Origin-Resource-Policy` or passes CORS. |
+| `credentialless` | Load cross-origin resources without cookies, unless they pass CORS. |
+| `unsafe-none` | Sent as written. The browser behaves as if there were no header. |
+
+If the value is anything else, the server sends no header and logs one warning that names the value and the three that work. Every request is still served. A browser reads a value it doesn't recognise as `unsafe-none`, so sending it would only make the page look isolated when it isn't. A route that sets `Cross-Origin-Embedder-Policy` itself keeps its own value.
+
+Open the browser console and check `window.crossOriginIsolated`: it reads `true` once both headers are in place.
 
 #### Customising Headers
 
@@ -1282,28 +1305,32 @@ if (freshToken) {
 
 Brute-force login attempts. Credential stuffing. API abuse. Rate limiting stops all of them.
 
-Tina4 includes a sliding-window rate limiter that tracks requests per IP address. It's off until you set `TINA4_RATE_LIMIT`:
+Tina4 includes a token-bucket rate limiter that tracks requests per IP address. It's off until you set `TINA4_RATE_LIMIT`:
 
 ```bash
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-One hundred requests per sixty seconds per IP. Exceed the limit and the server returns `429 Too Many Requests` with headers telling the client when to retry:
+A burst of one hundred requests per IP, refilled over sixty seconds. Run out and the server returns `429 Too Many Requests` with headers telling the client when to retry:
 
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
-X-RateLimit-Reset: 45
+X-RateLimit-Reset: 1767225645
+Retry-After: 1
+Cache-Control: no-store
 ```
+
+`X-RateLimit-Reset` is the Unix time the bucket will be full again. The body is `{"error":"Too Many Requests","status":429,"retry_after":1}`, and a `HEAD` request gets no body.
 
 The server reads the policy once, at startup:
 
-- `TINA4_RATE_LIMIT=false` (or `0`, `no`, `off`) switches every limiter off, and says so once in the log.
-- A `TINA4_RATE_LIMIT` or `TINA4_RATE_WINDOW` that isn't a positive whole number stops the start: `run()` raises `RateLimitConfigError` naming the setting and exits 1. Check both values before you deploy.
-- Health and readiness probes (`/health`, `/__health`, `/ready`, `/__ready` and your `TINA4_HEALTH_PATH` / `TINA4_READINESS_PATH`) are never counted.
-- The client is `request.ip`, which reads a forwarded header only from a proxy listed in `TINA4_TRUSTED_PROXIES`. Behind an unlisted proxy every client shares the proxy's address.
-- Counts live in the memory of each process. With several workers, each worker counts on its own, so a client can make up to the limit once per worker. That's a known limitation for now.
+- `TINA4_RATE_LIMIT=true` (or `on`, `yes`) turns it on at 240 requests per window. `false` (or `0`, `no`, `off`) switches every limiter off, and says so once in the log.
+- A `TINA4_RATE_LIMIT`, `TINA4_RATE_WINDOW`, `TINA4_RATE_LIMIT_URL` or `TINA4_TRUSTED_PROXIES` that can't work stops the start: `run()` raises `RateLimitConfigError` naming the setting and exits 1. Check them before you deploy.
+- Health and readiness probes (the exact paths `/health`, `/__health`, `/ready`, `/__ready` and your `TINA4_HEALTH_PATH` / `TINA4_READINESS_PATH`) and a valid CORS preflight are never counted.
+- The client is `request.ip`, which reads a forwarded header only from a proxy listed in `TINA4_TRUSTED_PROXIES`. A malformed `X-Forwarded-For` from that proxy is ignored and the proxy's own address is used. Behind an unlisted proxy every client shares the proxy's address.
+- Counts live in this process's memory (`TINA4_RATE_LIMIT_URL=memory://`). Several workers share one quota through Redis or Valkey: `TINA4_RATE_LIMIT_URL=redis://:password@redis:6379/0`. With the limiter on, `memory://` and `WEB_CONCURRENCY` above 1 stop the start, and so does a Redis that doesn't answer. If Redis stops answering later, requests are let through, one error is logged a minute, and `is_degraded()` in `tina4_python.core.rate_limiter` returns `True` until it's back.
 
 The global limiter runs before the router matches a route and before the auth gate. A request that ends in a 404 or a 401 is counted, so this is the limiter that slows down sign-in guessing. A route's own middleware runs after the gate, so it never sees a request the gate refused.
 
@@ -1373,7 +1400,7 @@ Before you deploy, verify:
 - [ ] Session is regenerated after login (prevents session fixation).
 - [ ] Passwords are hashed with `Auth.hash_password()`, never stored in plain text.
 - [ ] File uploads are validated and size-limited (`TINA4_MAX_UPLOAD_SIZE`).
-- [ ] `TINA4_RATE_LIMIT` is set. The server's limiter is off until you set it, and once on it counts failed sign-ins too.
+- [ ] `TINA4_RATE_LIMIT` is set. The server's limiter is off until you set it, and once on it counts failed sign-ins too. With several workers, `TINA4_RATE_LIMIT_URL` points at Redis or Valkey.
 - [ ] Behind a TLS-terminating proxy, the proxy is listed in `TINA4_TRUSTED_PROXIES` (or `TINA4_SESSION_SECURE=true` is set), so the session cookie gets its `Secure` flag.
 - [ ] Expired sessions redirect to login with a return URL.
 

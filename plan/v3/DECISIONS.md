@@ -68,7 +68,7 @@ Conventions:
 | ADR-0046 | [Health owns a system-route tier, monotonic uptime and readiness](decisions/ADR-0046.md) (supersedes ADR-0016 clauses) | Accepted |
 | ADR-0047 | [Graceful shutdown: six-state machine, bounded drain + cleanup reserve](decisions/ADR-0047.md) (supersedes ADR-0017 clauses) | Accepted |
 | ADR-0048 | [CORS wildcard-credentials fails startup; per-origin warnings bounded](decisions/ADR-0048.md) (supersedes ADR-0018 clauses) | Accepted |
-| ADR-0049 | [Rate limiting on by default, token bucket, canonical-IP keyed](decisions/ADR-0049.md) (supersedes ADR-0019 clauses) | Accepted |
+| ADR-0049 | [Rate limiting opt-in (amended 2026-12-08), token bucket, canonical-IP keyed](decisions/ADR-0049.md) (supersedes ADR-0019 clauses) | Accepted |
 | ADR-0050 | [One buffered response, strict recursive JSON, explicit representation types](decisions/ADR-0050.md) (supersedes ADR-0019 clauses; amended 2026-12-08) | Accepted |
 | ADR-0051 | [Systemic ORM row-cap: unbounded reads, pagination the only limiter](decisions/ADR-0051.md) (net-new; consolidates Features 5/21/22/23/24 row-cap clauses) | Rejected (cap of 100 stands) |
 | ADR-0052 | [Frond extension registration scope follows the call target](decisions/ADR-0052.md) (resolves Feature 56 EX-DEC-01) | Accepted |
@@ -83,7 +83,7 @@ Conventions:
 | ADR-0061 | [The tool loop closes: tools sent, tool_result returned](decisions/ADR-0061.md) (introduces Feature 141) | Accepted |
 | ADR-0062 | [Agent-experience contract: import-hint fallback and generate-resolution transparency](decisions/ADR-0062.md) (agent experience) | Accepted |
 | ADR-0063 | [Scaffolding envelope v1.1: edit-hints, next-steps and surfaced test_paths](decisions/ADR-0063.md) (scaffolding) | Accepted |
-| ADR-0064 | [ORM read queries return a uniform ModelCollection carrying the total](decisions/ADR-0064.md) (ORM reads) | Accepted |
+| ADR-0064 | [ORM read queries return a uniform ModelCollection carrying the total](decisions/ADR-0064.md) (ORM reads; fixture `ormcollection_contract.json`, proven all four 3.13.171) | Accepted |
 | ADR-0065 | [Database statement semantics: what a write is, fetch and execute of it, which ? is a placeholder](decisions/ADR-0065.md) (tina4-python #133, #138; fixture `statement_semantics_contract.json`) | Accepted |
 | ADR-0066 | [Security headers on every response and entry point; CORS same-origin clarification](decisions/ADR-0066.md) (clarifies ADR-0048; tina4-python #134-#137, #139; fixtures `securityheaders_contract.json`, `cors_contract.json`) | Accepted |
 | ADR-0067 | [Database drivers and optional servers are application dependencies, never framework runtime dependencies](decisions/ADR-0067.md) (Node optional peers, Ruby sqlite3 in the scaffold Gemfile, Puma opt-in) | Accepted |

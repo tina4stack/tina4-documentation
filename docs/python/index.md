@@ -91,7 +91,7 @@ class RunSomething:
     @staticmethod
     def after_something(request, response):
         response.content += b"After"
-        return request, response
+        return None   # keep the response; return a Response to replace it
 
 @middleware(RunSomething)
 @get("/middleware")

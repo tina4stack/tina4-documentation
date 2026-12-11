@@ -41,12 +41,14 @@ class MyMiddleware {
 
     static afterCleanup(req, res) {
         // Runs after the route handler
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
 
-If a `before*` method sets the response status to >= 400, the handler is skipped. This is short-circuiting.
+What a hook returns decides what happens next (ADR-0045). A `before*` method that returns a Response answers with it and the handler is skipped; `false` refuses with a 403 (or the response it already set); `undefined` continues. The `[req, res]` pair also continues, but it does not swap objects: change the request and response in place. After `undefined` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
+
+An `after*` method changes the response in place and returns `undefined`, or returns a Response to replace it. Anything else, `false` and the pair included, is a logged 500. Every `after*` method runs, whatever an earlier one returned.
 
 Register class-based middleware globally with `Router.use()`:
 
@@ -123,29 +125,28 @@ Preflight `OPTIONS` requests return `204 No Content` with the correct CORS heade
 
 ## 4. Built-in RateLimiterMiddleware
 
-The rate limiter prevents a single client from flooding your API. It uses a sliding-window algorithm that tracks requests per IP in memory. In Node.js it's on by default: `startServer()` attaches it to every request at 100 requests per 60 seconds per client address. Change the numbers in `.env`:
+The rate limiter prevents a single client from flooding your API. It keeps a token bucket per client address: the limit is the burst, tokens come back at limit/window a second, and a refused request takes no token. It's off until you set `TINA4_RATE_LIMIT` in `.env`:
 
 ```bash
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-`TINA4_RATE_LIMIT=off` (or `false`, `0`, `no`) switches it off, and the server logs that once. Any other value that isn't a positive whole number stops the start: `startServer()` rejects with a `RateLimitConfigError` (exported from `tina4-nodejs`) that names the setting. The same goes for `TINA4_RATE_WINDOW`. The policy is read once, before any cluster worker forks, so check both values before you deploy.
+That allows a burst of 100 requests per client address, refilled over 60 seconds. `true` (or `on`, `yes`) uses 240. `TINA4_RATE_LIMIT=off` (or `false`, `0`, `no`) leaves it off, stands down any `RateLimiterMiddleware` or `rateLimiter()` you attached, and the server logs that once. A value that can't work, in `TINA4_RATE_LIMIT`, `TINA4_RATE_WINDOW`, `TINA4_RATE_LIMIT_URL` or `TINA4_TRUSTED_PROXIES`, stops the start: `startServer()` rejects with a `RateLimitConfigError` (exported from `tina4-nodejs`) that names the setting. The policy is read once, before any cluster worker forks, so check them before you deploy.
 
-The limiter runs before route matching and before the auth gate. A 404 counts, and so does a request the gate refuses with 401, which is what slows down password guessing. Health and readiness probes (`/health`, `/__health`, `/ready`, `/__ready`, or the paths in `TINA4_HEALTH_PATH` and `TINA4_READINESS_PATH`) are never counted.
+The limiter runs before route matching and before the auth gate. A 404 counts, and so does a request the gate refuses with 401, which is what slows down password guessing. A `HEAD` and a bare `OPTIONS` count too. Health and readiness probes (the exact paths `/health`, `/__health`, `/ready`, `/__ready`, or the paths in `TINA4_HEALTH_PATH` and `TINA4_READINESS_PATH`) and a valid CORS preflight are never counted.
 
-When a client exceeds the limit, they receive a `429 Too Many Requests` response with a `Retry-After` header.
+When a client runs out, they receive a `429 Too Many Requests` response with `Retry-After`, `Cache-Control: no-store`, the CORS headers for an allowed origin, and the body `{"error":"Too Many Requests","status":429,"retry_after":42}`.
 
-Rate limit headers are included in every response:
+Rate limit headers are included in every allowed response:
 
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 97
 X-RateLimit-Reset: 1711113060
-Retry-After: 42
 ```
 
-`X-RateLimit-Reset` is a Unix timestamp in seconds. `Retry-After` appears only on a `429`.
+`X-RateLimit-Reset` is the Unix time, in seconds, when the bucket will be full again. `Retry-After` appears only on a `429`.
 
 For a stricter limit on one route, give that route its own limiter with `rateLimiter()`:
 
@@ -157,11 +158,11 @@ Router.post("/api/contact", async (req, res) => {
 }, [rateLimiter({ limit: 5, windowSeconds: 60 })]);
 ```
 
-A limiter given its own `limit` keeps counting even when `TINA4_RATE_LIMIT=off`. A route's limiter runs after the auth gate, so it never sees the requests the gate refused. Leave the global limiter on to count those.
+`rateLimiter({ limit, windowSeconds })` keeps its own buckets, on top of the global ones. A `rateLimiter()` or `RateLimiterMiddleware` with no numbers uses the global buckets and never counts a request twice. A route's limiter runs after the auth gate, so it never sees the requests the gate refused. Turn the global limiter on to count those.
 
-The client address comes from the socket, or from `X-Forwarded-For` when the peer is listed in `TINA4_TRUSTED_PROXIES`. Behind a proxy you haven't listed, every client shares one count.
+The client address comes from the socket, or from `X-Forwarded-For` when the peer is listed in `TINA4_TRUSTED_PROXIES`. A malformed `X-Forwarded-For` from that proxy is ignored and the proxy's own address is used. Behind a proxy you haven't listed, every client shares one count.
 
-Counts live in each process's memory. Under cluster mode each worker counts on its own, so the effective limit is roughly the limit times the number of workers. That's a known limitation for now.
+Counts live in this process's memory (`TINA4_RATE_LIMIT_URL=memory://`). Under cluster mode, point `TINA4_RATE_LIMIT_URL` at Redis or Valkey (`redis://:password@redis:6379/0`) and every worker will take tokens from one bucket. With the limiter on, `memory://` and more than one worker (the production cluster `TINA4_PRODUCTION=true` starts, or `WEB_CONCURRENCY` above 1) stop the start, and so does a Redis that doesn't answer. If Redis stops answering later, requests are let through, one error is logged a minute, and `isRateLimitDegraded()` returns `true` until it's back. It never falls back to memory.
 
 ---
 
@@ -236,7 +237,7 @@ Router.use(SecurityHeadersMiddleware);
 
 Order matters. CORS handles `OPTIONS` preflight first. The rate limiter only counts real requests (not preflight). The logger measures total time including the other middleware. Security headers are added to every response.
 
-`startServer()` already runs a CORS handler, a request logger and the rate limiter on every request, with the rate limiter reading `TINA4_RATE_LIMIT` and `TINA4_RATE_WINDOW`. `RateLimiterMiddleware` reads the same policy, so registering it as well adds a second count of the same numbers; you rarely need it.
+`startServer()` already runs a CORS handler and a request logger on every request, and the rate limiter too once `TINA4_RATE_LIMIT` turns it on. `RateLimiterMiddleware` uses the same buckets, so registering it as well never counts a request twice; you rarely need it.
 
 ---
 
@@ -274,12 +275,12 @@ class MyMiddleware {
     static afterCleanup(req, res) {
         // Runs after the route handler
         console.log("After handler");
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
 
-If a `before*` method sets the response status to >= 400, the route handler is skipped. This is short-circuiting.
+A `before*` method that leaves the status at 400 or more stops the chain and the route handler is skipped. See the return-value rules at the top of this chapter.
 
 ### Example: Request Timer (Class-Based)
 
@@ -293,7 +294,7 @@ class TimingMiddleware {
     static afterAddTiming(req, res) {
         const elapsed = Date.now() - ((req as any).startTime ?? Date.now());
         res.header("X-Response-Time", `${elapsed}ms`);
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
@@ -327,7 +328,7 @@ class CustomSecurityHeaders {
         res.header("X-Frame-Options", "DENY");
         res.header("X-XSS-Protection", "1; mode=block");
         res.header("Strict-Transport-Security", "max-age=31536000");
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
@@ -365,7 +366,7 @@ class RequestIdMiddleware {
 
     static afterAddHeader(req, res) {
         res.header("X-Request-ID", (req as any).requestId);
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
@@ -1091,15 +1092,15 @@ function safeMiddleware(req, res, next) {
 
 **Cause:** No middleware handles the preflight `OPTIONS` request for that route.
 
-**Fix:** Apply `CorsMiddleware` to the group or globally with `Router.use()`. It handles `OPTIONS` on its own. Make sure CORS middleware is registered before the rate limiter so preflight requests do not count against the rate limit.
+**Fix:** Apply `CorsMiddleware` to the group or globally with `Router.use()`. It handles `OPTIONS` on its own. A valid preflight never counts against the rate limit.
 
-### 9. Rate Limiter Counts Preflight Requests
+### 9. Rate Limiter and Preflight Requests
 
-**Problem:** Browsers burn through the rate limit with `OPTIONS` requests before making actual API calls.
+**Problem:** You expect every `POST` from the browser to count twice, once for its `OPTIONS` preflight.
 
-**Cause:** The rate limiter runs before the CORS middleware, so it counts preflight requests.
+**Cause:** It doesn't. A valid CORS preflight (an `OPTIONS` with `Origin` and `Access-Control-Request-Method`) is never counted, whatever order the middleware is in. A bare `OPTIONS` without those headers does count.
 
-**Fix:** Put `CorsMiddleware` before `RateLimiterMiddleware` in the registration order. CORS handles the preflight and returns early. The rate limiter only sees real requests.
+**Fix:** Nothing to change. Size `TINA4_RATE_LIMIT` for the real requests a client makes.
 
 ### 10. Middleware File Not Auto-Loaded
 
@@ -1368,6 +1369,7 @@ Every response from Tina4 carries security headers. The `SecurityHeadersMiddlewa
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | Limits referrer data sent to external sites. Protects internal URLs from leaking. |
 | `X-XSS-Protection` | `0` | Disabled. Modern CSP replaces this legacy header. Keeping it on can introduce vulnerabilities. |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | Disables browser APIs your app does not need. |
+| `Cross-Origin-Opener-Policy` | `same-origin-allow-popups` | Cuts the window link to a cross-origin opener. Popups the page opens (OAuth, payments) can still post back. Set with `TINA4_COOP`. |
 
 #### HSTS: Enforcing HTTPS
 
@@ -1378,6 +1380,26 @@ TINA4_HSTS=31536000
 ```
 
 This sets a one-year HSTS policy with `includeSubDomains`. Once a browser sees this header, it refuses to connect over HTTP, even if the user types `http://`.
+
+#### Cross-Origin Isolation - COEP (opt-in)
+
+`SharedArrayBuffer` and WebAssembly threads only switch on in a page the browser treats as cross-origin isolated. Two headers get it there: `Cross-Origin-Opener-Policy: same-origin` and a `Cross-Origin-Embedder-Policy`. Tina4 won't send the second one until you ask, because the browser will then refuse every cross-origin image, script or frame that hasn't agreed to be embedded.
+
+```bash
+TINA4_COOP=same-origin
+TINA4_COEP=require-corp     # or credentialless
+```
+
+| `TINA4_COEP` | What the browser will do |
+|---|---|
+| _(unset or blank)_ | No header. Cross-origin resources load as they always did. |
+| `require-corp` | Load a cross-origin resource only if it sends `Cross-Origin-Resource-Policy` or passes CORS. |
+| `credentialless` | Load cross-origin resources without cookies, unless they pass CORS. |
+| `unsafe-none` | Sent as written. The browser behaves as if there were no header. |
+
+If the value is anything else, the server sends no header and logs one warning that names the value and the three that work. Every request is still served. A browser reads a value it doesn't recognise as `unsafe-none`, so sending it would only make the page look isolated when it isn't. A route that sets `Cross-Origin-Embedder-Policy` itself keeps its own value.
+
+Open the browser console and check `window.crossOriginIsolated`: it reads `true` once both headers are in place.
 
 #### Customising Headers
 
@@ -1625,20 +1647,23 @@ if (freshToken) {
 
 Brute-force login attempts. Credential stuffing. API abuse. Rate limiting stops all of them.
 
-Tina4 includes a sliding-window rate limiter that tracks requests per IP address. In Node.js it's on by default; `TINA4_RATE_LIMIT=off` switches it off.
+Tina4 includes a token-bucket rate limiter that tracks requests per IP address. It's off until you set `TINA4_RATE_LIMIT`:
 
 ```bash
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-One hundred requests per sixty seconds per IP. The global limiter runs before routing and the auth gate, so failed sign-ins and 404s count against it. That makes it the one to rely on for slowing down password guessing. Exceed the limit and the server returns `429 Too Many Requests` with headers telling the client when to retry:
+A burst of one hundred requests per IP, refilled over sixty seconds. The global limiter runs before routing and the auth gate, so failed sign-ins and 404s count against it. That makes it the one to rely on for slowing down password guessing. Run out and the server returns `429 Too Many Requests` with headers telling the client when to retry:
 
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
-X-RateLimit-Reset: 45
+X-RateLimit-Reset: 1767225645
+Retry-After: 1
 ```
+
+`X-RateLimit-Reset` is the Unix time the bucket will be full again.
 
 For login routes, consider a stricter limit on top of the global one:
 
@@ -1718,7 +1743,7 @@ Before you deploy, verify:
 - [ ] Session is regenerated after login (prevents session fixation).
 - [ ] Passwords are hashed with `hashPassword()`, never stored in plain text.
 - [ ] File uploads are validated and size-limited (`TINA4_MAX_UPLOAD_SIZE`).
-- [ ] Rate limiting is active on login and registration routes.
+- [ ] `TINA4_RATE_LIMIT` is set, so the global limiter counts failed sign-ins. In cluster mode, `TINA4_RATE_LIMIT_URL` points at Redis or Valkey.
 - [ ] Expired sessions redirect to login with a return URL.
 
 ---

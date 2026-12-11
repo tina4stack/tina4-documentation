@@ -91,6 +91,7 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 | `TINA4_REFERRER_POLICY` | `strict-origin-when-cross-origin` | `Referrer-Policy` header. |
 | `TINA4_PERMISSIONS_POLICY` | `camera=(), microphone=(), geolocation=()` | `Permissions-Policy` header. |
 | `TINA4_COOP` | `same-origin-allow-popups` | `Cross-Origin-Opener-Policy` header. The default keeps OAuth and payment popups working; set `same-origin` for a fully isolated context (pairs with a COEP header to unlock `SharedArrayBuffer`). |
+| `TINA4_COEP` | _(unset)_ | `Cross-Origin-Embedder-Policy` header, off until you set it. `require-corp` or `credentialless` (with `TINA4_COOP=same-origin`) makes the page cross-origin isolated, which `SharedArrayBuffer` and WASM threads need; `unsafe-none` is sent as written. Any other value sends no header and logs one warning naming it. |
 
 ---
 
@@ -100,7 +101,7 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of proxy IPs or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` / `X-Forwarded-Host` headers are believed. Empty means the direct peer is always treated as the client. These headers decide the session cookie's `Secure` flag, HSTS, the CORS same-origin check, the WSDL address and the rate limiter's client key, so list a TLS-terminating proxy here. |
+| `TINA4_TRUSTED_PROXIES` | _(empty)_ | A comma list or a JSON array of exact proxy addresses or Classless Inter-Domain Routing (CIDR) ranges whose `X-Forwarded-For` / `X-Forwarded-Proto` / `X-Forwarded-Host` headers are believed. Empty means the direct peer is always treated as the client. These headers decide the session cookie's `Secure` flag, HSTS, the CORS same-origin check, the WSDL address and the rate limiter's client key, so list a TLS-terminating proxy here. A malformed entry (an empty member, a port, brackets, a zone id, a hostname, a zero-padded octet, a bad prefix, or a value mixing the two forms) stops startup with `RateLimitConfigError`. A malformed `X-Forwarded-For` from a listed proxy is ignored as a whole and the proxy's own address is the client. |
 | `TINA4_ALLOW_PRIVATE_REQUESTS` | _(off)_ | Server-Side Request Forgery (SSRF) opt-out. Off by default, so outbound fetches to private, loopback and link-local addresses are refused. Set truthy only in a trusted internal deployment. |
 
 ---
@@ -109,8 +110,9 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_RATE_LIMIT` | `100` | Maximum requests per window per IP. On by default in Node.js. `false`, `0`, `no` or `off` switches it off (logged once). Any other value that isn't a positive whole number stops the start with `RateLimitConfigError`. |
-| `TINA4_RATE_WINDOW` | `60` | Rate-limit window in seconds. A value that isn't a positive whole number stops the start with `RateLimitConfigError`. |
+| `TINA4_RATE_LIMIT` | _(unset: off)_ | Off until you set it. `true`, `on` or `yes` turn it on at 240 requests per window per IP; a positive whole number turns it on at that limit. Unset, empty, `0`, `false`, `off` or `no` leave it off, and an explicit off also stands down any `RateLimiterMiddleware` you attached (logged once). Anything else stops the start with `RateLimitConfigError`. |
+| `TINA4_RATE_WINDOW` | `60` | Window in seconds, a plain decimal above zero (`0.5` works, `1e2` and `.5` don't). Checked even while the limiter is off; a bad value stops the start with `RateLimitConfigError`. |
+| `TINA4_RATE_LIMIT_URL` | `memory://` | Where the buckets live. `memory://` counts in this one process. `redis://` or `valkey://` shares one quota between workers: `redis://[[user]:password@]host[:port][/db][?prefix=name]` (port 6379, db 0, prefix `tina4:rl` by default). With the limiter on, `memory://` with more than one worker (the production cluster `TINA4_PRODUCTION=true` starts, or `WEB_CONCURRENCY` above 1) and an unreachable Redis at startup stop the start. If Redis stops answering later, requests are let through, one error is logged a minute, and `isRateLimitDegraded()` reports `true` until it answers. It never falls back to memory. |
 
 The policy is read once at startup, before cluster workers fork. Health and readiness probes are never counted. Counts are kept per process, so each cluster worker counts on its own.
 
