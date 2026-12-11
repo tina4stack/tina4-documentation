@@ -54,15 +54,17 @@ class MyMiddleware
         return [$request, $response];
     }
 
-    public static function afterCleanup(Request $request, Response $response): array
+    public static function afterCleanup(Request $request, Response $response): ?Response
     {
         // Runs after the route handler
-        return [$request, $response];
+        return null;   // keep the response; return a Response to replace it
     }
 }
 ```
 
-If a `before*` method sets the response status to >= 400, the handler is skipped (short-circuit).
+What a hook returns decides what happens next (ADR-0045). A `before*` method that returns a Response answers with it and the handler is skipped; `false` refuses with a 403 (or the response it already set); `null` continues. The `[$request, $response]` pair also continues, but it does not swap objects: change the request and response in place. After `null` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
+
+An `after*` method changes the response in place and returns `null`, or returns a Response to replace it. Anything else, `false` and the pair included, is a logged 500. Every `after*` method runs, whatever an earlier one returned.
 
 Register class-based middleware globally with `Middleware::use()`:
 

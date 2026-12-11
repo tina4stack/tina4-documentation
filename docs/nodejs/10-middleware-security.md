@@ -41,12 +41,14 @@ class MyMiddleware {
 
     static afterCleanup(req, res) {
         // Runs after the route handler
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
 
-If a `before*` method sets the response status to >= 400, the handler is skipped. This is short-circuiting.
+What a hook returns decides what happens next (ADR-0045). A `before*` method that returns a Response answers with it and the handler is skipped; `false` refuses with a 403 (or the response it already set); `undefined` continues. The `[req, res]` pair also continues, but it does not swap objects: change the request and response in place. After `undefined` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
+
+An `after*` method changes the response in place and returns `undefined`, or returns a Response to replace it. Anything else, `false` and the pair included, is a logged 500. Every `after*` method runs, whatever an earlier one returned.
 
 Register class-based middleware globally with `Router.use()`:
 
@@ -274,12 +276,12 @@ class MyMiddleware {
     static afterCleanup(req, res) {
         // Runs after the route handler
         console.log("After handler");
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
 
-If a `before*` method sets the response status to >= 400, the route handler is skipped. This is short-circuiting.
+A `before*` method that leaves the status at 400 or more stops the chain and the route handler is skipped. See the return-value rules at the top of this chapter.
 
 ### Example: Request Timer (Class-Based)
 
@@ -293,7 +295,7 @@ class TimingMiddleware {
     static afterAddTiming(req, res) {
         const elapsed = Date.now() - ((req as any).startTime ?? Date.now());
         res.header("X-Response-Time", `${elapsed}ms`);
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
@@ -327,7 +329,7 @@ class CustomSecurityHeaders {
         res.header("X-Frame-Options", "DENY");
         res.header("X-XSS-Protection", "1; mode=block");
         res.header("Strict-Transport-Security", "max-age=31536000");
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
@@ -365,7 +367,7 @@ class RequestIdMiddleware {
 
     static afterAddHeader(req, res) {
         res.header("X-Request-ID", (req as any).requestId);
-        return [req, res];
+        return undefined;   // keep the response; return a Response to replace it
     }
 }
 ```
