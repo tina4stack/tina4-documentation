@@ -44,7 +44,7 @@ class MyMiddleware
 
     def after_cleanup(request, response)
       # Runs after the route handler
-      [request, response]
+      nil   # keep the response; return a Response to replace it
     end
   end
 end
@@ -58,7 +58,9 @@ Tina4::Middleware.use(Tina4::RateLimiterMiddleware)
 Tina4::Middleware.use(Tina4::RequestLoggerMiddleware)
 ```
 
-If a `before_*` method returns a response with status >= 400, the handler is skipped (short-circuit).
+What a hook returns decides what happens next (ADR-0045). A `before_*` method that returns a Response answers with it and the handler is skipped; `false` refuses with a 403 (or the response it already set); `nil` continues. The `[request, response]` pair also continues, but it does not swap objects: change the request and response in place. After `nil` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
+
+An `after_*` method changes the response in place and returns `nil`, or returns a Response to replace it. Anything else, `false` and the pair included, is a logged 500. Every `after_*` method runs, whatever an earlier one returned.
 
 When the auth gate refuses a request (a 401 or 403), the route's own middleware and its `after_*` hooks don't run, because the route never ran. Global middleware registered with `Tina4::Middleware.use` still runs its `after_*` hooks, so a logger or a header middleware sees the refusal too.
 

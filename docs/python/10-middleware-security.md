@@ -124,7 +124,7 @@ async def my_middleware(request, response, next_handler):
 
 ### Class-Based Middleware
 
-Class-based middleware uses a naming convention: static methods prefixed with `before_` run before the route handler, and methods prefixed with `after_` run after it. Each method receives `(request, response)` and returns `(request, response)`.
+Class-based middleware uses a naming convention: static methods prefixed with `before_` run before the route handler, and methods prefixed with `after_` run after it. Each method receives `(request, response)`.
 
 ```python
 class MyMiddleware:
@@ -138,10 +138,12 @@ class MyMiddleware:
     def after_cleanup(request, response):
         """Runs after the route handler."""
         print("After handler")
-        return request, response
+        return None   # keep the response; return a Response to replace it
 ```
 
-If a `before_*` method returns a response with an error status (>= 400), the route handler is skipped entirely. This is short-circuiting.
+What a hook returns decides what happens next (ADR-0045). A `before_*` method that returns a Response answers with it and the handler is skipped; `False` refuses with a 403 (or the response it already set); `None` continues. The `(request, response)` pair also continues, but it does not swap objects: change the request and response in place. After `None` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
+
+An `after_*` method changes the response in place and returns `None`, or returns a Response to replace it. Anything else, `False` and the pair included, is a logged 500. Every `after_*` method runs, whatever an earlier one returned.
 
 ### Example: Request Timer (Class-Based)
 
@@ -158,7 +160,7 @@ class TimingMiddleware:
     def after_add_timing(request, response):
         elapsed = time.time() - getattr(request, "_start_time", time.time())
         response.add_header("X-Response-Time", f"{elapsed:.3f}s")
-        return request, response
+        return None   # keep the response; return a Response to replace it
 ```
 
 ### Example: Request Logger (Function-Based)
@@ -191,7 +193,7 @@ class SecurityHeaders:
         response.add_header("X-Frame-Options", "DENY")
         response.add_header("X-XSS-Protection", "1; mode=block")
         response.add_header("Strict-Transport-Security", "max-age=31536000")
-        return request, response
+        return None   # keep the response; return a Response to replace it
 ```
 
 ### Example: JSON Content-Type Enforcer (Function-Based)
@@ -224,7 +226,7 @@ class RequestIdMiddleware:
     @staticmethod
     def after_add_header(request, response):
         response.add_header("X-Request-ID", getattr(request, "request_id", ""))
-        return request, response
+        return None   # keep the response; return a Response to replace it
 ```
 
 ### Example: Input Sanitization (Class-Based)
