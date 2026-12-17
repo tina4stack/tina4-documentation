@@ -183,7 +183,7 @@ Use language-idiomatic casing for these concepts and no aliases:
 | Concept | Contract |
 | --- | --- |
 | `configure` | named options: `log_dir`, `log_file`, `level`, `format`, `output`, `rotate_size`, `rotate_keep`, `strict` |
-| event methods | `debug`, `info`, `warning`, `error`, `critical`; message plus optional native context map |
+| event methods | `debug`, `info`, `warning`, `error`, `critical`; message, optional native context map, and an optional reserved caller-depth override (`levels_back`, language-idiomatic casing) |
 | `is_enabled` | true when the supplied valid level passes the global threshold and at least one sink is active |
 | request context | `set_request_id`, `get_request_id`, `clear_request_id` |
 | `configuration` | defensive native map of the effective stable snapshot |
@@ -192,6 +192,17 @@ Use language-idiomatic casing for these concepts and no aliases:
 Event methods return the ordinary void value. Configuration and reset do not
 terminate the process. Remove `warn`, production/development polarity flags,
 individual configuration getters and writer-specific close aliases.
+
+**Caller-depth override (`levels_back`).** When caller capture is on, the stamp
+names the application function that logged, skipping the logger's own frames. A
+logging wrapper may pass a caller-depth override to skip itself and name its own
+caller instead: `levels_back` (Python/Ruby keyword, PHP named argument, Node
+trailing positional) skips that many extra application frames above the direct
+caller. The default of `0` is the original behaviour, unchanged. A depth past the
+top of the stack omits the function rather than raising. The override is a
+reserved argument, never a context field named `levels_back` - a context entry of
+that name is still logged as ordinary context. Added for point 02 (approved
+2026-12-07); additive and backward-compatible, so it supersedes no decision.
 
 #### 3. Constants, vocabulary and defaults
 

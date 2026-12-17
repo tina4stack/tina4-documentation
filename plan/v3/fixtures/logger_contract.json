@@ -1558,6 +1558,55 @@
           "witness": "real_shutdown_path_and_reopenable_files"
         }
       ]
+    },
+    {
+      "id": "logger-caller-depth",
+      "rule": "The caller-stamp names the application function that logged. A wrapper may pass a caller-depth override (levels_back) to skip itself and name its own caller instead; a depth past the top of the stack omits the function rather than raising. Default depth 0 is unchanged. The override is a reserved argument, never a context field named levels_back.",
+      "suites": {
+        "python": "tests/test_logger_fixture_contract.py",
+        "php": "tests/LoggerFixtureContractTest.php",
+        "ruby": "spec/logger_fixture_contract_spec.rb",
+        "nodejs": "test/loggerFixtureContract.test.ts"
+      },
+      "cases": [
+        {
+          "id": "LOG-C01",
+          "name": "caller depth override names the wrappers caller",
+          "given": {
+            "frozen_time": "$T0",
+            "format": "json",
+            "caller": true,
+            "levels_back": 1,
+            "call_shape": "wrapper_caller -> log_via_wrapper -> event method with levels_back=1"
+          },
+          "when": {
+            "operation": "info"
+          },
+          "then": {
+            "function": "wrapper_caller"
+          },
+          "witness": "raw_sink_bytes"
+        },
+        {
+          "id": "LOG-C02",
+          "name": "caller depth beyond the stack omits the function",
+          "given": {
+            "frozen_time": "$T0",
+            "format": "json",
+            "caller": true,
+            "levels_back": 999
+          },
+          "when": {
+            "operation": "info",
+            "message": "off the top"
+          },
+          "then": {
+            "function_absent": true,
+            "error": null
+          },
+          "witness": "raw_sink_bytes"
+        }
+      ]
     }
   ]
 }
