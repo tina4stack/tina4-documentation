@@ -24,13 +24,18 @@ Configure via `.env`:
 TINA4_CORS_ORIGINS=https://app.example.com,https://admin.example.com
 TINA4_CORS_METHODS=GET,POST,PUT,PATCH,DELETE,OPTIONS
 TINA4_CORS_HEADERS=Content-Type,Authorization,X-Request-ID
+TINA4_CORS_EXPOSE_HEADERS=X-Request-ID
 TINA4_CORS_MAX_AGE=86400
 TINA4_CORS_CREDENTIALS=true
 ```
 
 With these settings, only `app.example.com` and `admin.example.com` can make cross-origin requests to your API. The browser automatically handles preflight `OPTIONS` requests.
 
-For development, you can allow all origins:
+Tina4 reads all six settings once, when the app starts, after `.env` is loaded, and every request uses that one policy. A value that cannot work stops the app at startup with `CorsConfigError` naming the setting: an origin with a path, query, userinfo or wildcard host, `*` beside other origins, an empty list entry (`a,,b`), a method or header name that isn't a token, `*` in `TINA4_CORS_EXPOSE_HEADERS`, a credentials value that isn't a boolean, or a max-age that isn't a whole number of seconds. Configured origins are compared lower-cased with the default port dropped, so `https://App.Example:443/` matches the browser's `https://app.example`. An allowed response carries `Access-Control-Expose-Headers` (`TINA4_CORS_EXPOSE_HEADERS`, default `X-Request-ID`) so browser code can read the request id; a preflight and a refusal carry none.
+
+`run()` and `asgi()` print the error and exit 1; `TestClient` raises it.
+
+For development, you can allow all origins (credentials must stay off with `*`, or the app won't start):
 
 ```bash
 TINA4_CORS_ORIGINS=*
@@ -38,7 +43,7 @@ TINA4_CORS_ORIGINS=*
 
 The CORS middleware is active by default. You do not need to register it manually.
 
-You can also use `CorsMiddleware` programmatically in your own middleware:
+You can also use `CorsMiddleware` programmatically in your own middleware. An instance you build yourself reads the environment as it stands, without the startup validation; the server's own policy comes from `resolve_cors_policy()`:
 
 ```python
 from tina4_python.core.middleware import CorsMiddleware
@@ -1365,16 +1370,16 @@ async def login(request, response):
 
 When your frontend runs on a different origin than your API (common in development), CORS controls whether the browser sends cookies and auth headers.
 
-Tina4 handles CORS automatically. The relevant security settings:
+Tina4 reads the CORS settings once, when the app starts. Credentials are off by default; turning them on needs the exact origins:
 
 ```bash
-TINA4_CORS_ORIGINS=*
+TINA4_CORS_ORIGINS=http://localhost:3000
 TINA4_CORS_CREDENTIALS=true
 ```
 
 Two rules to remember:
 
-1. **`TINA4_CORS_ORIGINS=*` with `TINA4_CORS_CREDENTIALS=true`** is invalid per the CORS spec. Tina4 handles this: when origin is `*`, the credentials header is not sent. But in production, list your actual origins.
+1. **`TINA4_CORS_ORIGINS=*` with `TINA4_CORS_CREDENTIALS=true` stops the app at startup.** The Fetch Standard refuses that pair, so Tina4 won't start with it, and the error names both settings. List your actual origins, or leave credentials off.
 
 2. **Cookies need `SameSite=None; Secure`** for true cross-origin requests. If your API is on `api.example.com` and your frontend is on `app.example.com`, the default `Lax` cookie works because they share the same registrable domain. Different domains need `SameSite=None`.
 
