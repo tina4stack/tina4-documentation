@@ -303,7 +303,45 @@ In development, use `DEBUG` level with `text` format for human-readable output. 
 
 ---
 
-## 11. Gotchas
+## 11. Naming the Calling Function
+
+Set `TINA4_LOG_FUNC=true` and every entry carries a `function` field: the function that made the log call. It is off by default, because finding the caller means walking the stack on every call.
+
+```bash
+TINA4_LOG_FUNC=true
+TINA4_LOG_FORMAT=json
+```
+
+```php
+function saveOrder(int $orderId): void
+{
+    \Tina4\Log::info("Order saved", ["order_id" => $orderId]);
+}
+```
+
+```json
+{"timestamp":"2026-12-17T10:00:00.000Z","level":"INFO","message":"Order saved","function":"saveOrder","context":{"order_id":42}}
+```
+
+A helper that logs for its caller would stamp its own name every time. Pass `levelsBack: 1` and the stamp names the helper's caller instead:
+
+```php
+function audit(string $message, array $context = []): void
+{
+    \Tina4\Log::info($message, $context, levelsBack: 1);
+}
+
+function saveOrder(int $orderId): void
+{
+    audit("Order saved", ["order_id" => $orderId]);   // "function": "saveOrder", not "audit"
+}
+```
+
+`levelsBack` is an `int`. `0` (the default) names the direct caller. A negative value counts as `0`, and a value past the top of the stack leaves `function` out. Anything else, such as `'1'` or `1.5`, throws `Tina4\LogArgumentError`. A closure counts as one frame. A context key called `levels_back` is plain data. Every event method takes it: `debug`, `info`, `warning`, `error` and `critical`.
+
+---
+
+## 12. Gotchas
 
 ### 1. Logging sensitive data
 

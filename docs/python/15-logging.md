@@ -113,11 +113,11 @@ Enable rotation by size:
 
 ```bash
 TINA4_LOG_FILE=logs/app.log
-TINA4_LOG_MAX_SIZE=10485760
-TINA4_LOG_KEEP=5
+TINA4_LOG_ROTATE_SIZE=10485760
+TINA4_LOG_ROTATE_KEEP=5
 ```
 
-`TINA4_LOG_MAX_SIZE=10485760` rotates the log file when it reaches 10 MB. `TINA4_LOG_KEEP=5` keeps the five most recent rotated files before deleting the oldest. These settings cap total log storage at roughly 50 MB.
+`TINA4_LOG_ROTATE_SIZE=10485760` rotates the log file when it reaches 10 MB (the value is in bytes, at least 1024). `TINA4_LOG_ROTATE_KEEP=5` keeps the five most recent rotated files before deleting the oldest. These settings cap total log storage at roughly 50 MB. The old names `TINA4_LOG_MAX_SIZE` and `TINA4_LOG_KEEP` are removed: setting either one stops configuration with an error naming its replacement.
 
 Rotated files are named `app.log.1`, `app.log.2`, and so on.
 
@@ -208,21 +208,53 @@ TINA4_LOG_FILE=
 # .env.staging
 TINA4_LOG_LEVEL=INFO
 TINA4_LOG_FILE=logs/staging.log
-TINA4_LOG_MAX_SIZE=10485760
-TINA4_LOG_KEEP=3
+TINA4_LOG_ROTATE_SIZE=10485760
+TINA4_LOG_ROTATE_KEEP=3
 
 # .env.production
 TINA4_LOG_LEVEL=WARNING
 TINA4_LOG_FILE=logs/app.log
-TINA4_LOG_MAX_SIZE=52428800
-TINA4_LOG_KEEP=10
+TINA4_LOG_ROTATE_SIZE=52428800
+TINA4_LOG_ROTATE_KEEP=10
 ```
 
 Development logs everything to stdout. Staging logs info and above to a rotating file. Production only logs warnings and errors to a large rotating file kept for 10 rotations.
 
 ---
 
-## 10. Exercise: Add Logging to an Order API
+## 10. Naming the Calling Function
+
+Set `TINA4_LOG_FUNC=true` and every entry carries a `function` field: the function that made the log call. It is off by default, because finding the caller means walking the stack on every call.
+
+```bash
+TINA4_LOG_FUNC=true
+TINA4_LOG_FORMAT=json
+```
+
+```python
+def save_order(order_id):
+    Log.info("Order saved", order_id=order_id)
+```
+
+```json
+{"timestamp":"2026-12-17T10:00:00.000Z","level":"INFO","message":"Order saved","function":"save_order","context":{"order_id":42}}
+```
+
+A helper that logs for its caller would stamp its own name every time. Pass `levels_back=1` and the stamp names the helper's caller instead:
+
+```python
+def audit(message, **context):
+    Log.info(message, levels_back=1, **context)
+
+def save_order(order_id):
+    audit("Order saved", order_id=order_id)   # "function": "save_order", not "audit"
+```
+
+`levels_back` is a whole number. `0` (the default) names the direct caller. A negative value counts as `0`, and a value past the top of the stack leaves `function` out. Anything else, such as `"1"` or `1.5`, raises `LogArgumentError`. A lambda counts as one frame. A context field called `levels_back` is plain data. Every event method takes it: `debug`, `info`, `warning`, `error` and `critical`.
+
+---
+
+## 11. Exercise: Add Logging to an Order API
 
 Add structured logging to an order management API.
 
@@ -259,7 +291,7 @@ curl http://localhost:7146/api/shop/orders/1001
 
 ---
 
-## 11. Solution
+## 12. Solution
 
 Create `src/routes/shop_orders.py`:
 
@@ -348,7 +380,7 @@ async def get_shop_order(request, response):
 
 ---
 
-## 12. Gotchas
+## 13. Gotchas
 
 ### 1. DEBUG logs flooding production
 

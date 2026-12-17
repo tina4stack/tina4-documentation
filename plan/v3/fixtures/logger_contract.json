@@ -1561,7 +1561,7 @@
     },
     {
       "id": "logger-caller-depth",
-      "rule": "The caller-stamp names the application function that logged. A wrapper may pass a caller-depth override (levels_back) to skip itself and name its own caller instead; a depth past the top of the stack omits the function rather than raising. Default depth 0 is unchanged. The override is a reserved argument, never a context field named levels_back.",
+      "rule": "The caller stamp names the application function that logged. The logger recognises its own frames by identity (Python module, PHP class, Ruby file, Node the event method's own frame via Error.captureStackTrace), never by function name, so an application function or facade method named like a log method is an ordinary application frame. A wrapper may pass a caller-depth override (levels_back: Python/Ruby keyword, PHP named argument levelsBack, Node third positional levelsBack) to skip that many extra application frames above the direct caller. Every application frame counts toward the skip, an anonymous one (lambda, closure, block, anonymous function) included; an anonymous frame is refused only as the landing frame. The value is an integer: a negative value counts as 0, a depth past the top of the stack omits the function rather than raising, and any non-integer (a numeric string, a float, a boolean, null) raises the logger argument error naming levels_back before anything is written (Decision 25). Default 0 is unchanged. The override is a reserved argument: a context field named levels_back stays ordinary data.",
       "suites": {
         "python": "tests/test_logger_fixture_contract.py",
         "php": "tests/LoggerFixtureContractTest.php",
@@ -1570,7 +1570,7 @@
       },
       "cases": [
         {
-          "id": "LOG-C01",
+          "id": "LOG-K01",
           "name": "caller depth override names the wrappers caller",
           "given": {
             "frozen_time": "$T0",
@@ -1588,7 +1588,7 @@
           "witness": "raw_sink_bytes"
         },
         {
-          "id": "LOG-C02",
+          "id": "LOG-K02",
           "name": "caller depth beyond the stack omits the function",
           "given": {
             "frozen_time": "$T0",
@@ -1603,6 +1603,138 @@
           "then": {
             "function_absent": true,
             "error": null
+          },
+          "witness": "raw_sink_bytes"
+        },
+        {
+          "id": "LOG-K03",
+          "name": "caller depth wrapper named like a log method names its caller",
+          "given": {
+            "format": "json",
+            "caller": true,
+            "levels_back": 1,
+            "call_shape": "outer_a -> handler_a -> AppLog.info (an application facade method named info) -> event method with levels_back=1"
+          },
+          "when": {
+            "operation": "info"
+          },
+          "then": {
+            "function": "handler_a"
+          },
+          "witness": "raw_sink_bytes"
+        },
+        {
+          "id": "LOG-K04",
+          "name": "caller depth application function named like a log method is stamped",
+          "given": {
+            "format": "json",
+            "caller": true,
+            "levels_back": 0,
+            "call_shape": "caller -> AppLog.error (an application method named error) -> event method error"
+          },
+          "when": {
+            "operation": "error"
+          },
+          "then": {
+            "function": "error"
+          },
+          "witness": "raw_sink_bytes"
+        },
+        {
+          "id": "LOG-K05",
+          "name": "caller depth counts a lambda wrapper as a frame",
+          "given": {
+            "format": "json",
+            "caller": true,
+            "levels_back": 1,
+            "call_shape": "outer_b -> handler_b -> anonymous wrapper (lambda/closure/block/arrow) -> event method with levels_back=1"
+          },
+          "when": {
+            "operation": "info"
+          },
+          "then": {
+            "function": "handler_b"
+          },
+          "witness": "raw_sink_bytes"
+        },
+        {
+          "id": "LOG-K06",
+          "name": "caller depth reaches deep stacks",
+          "given": {
+            "format": "json",
+            "caller": true,
+            "levels_back": 20,
+            "call_shape": "deep_top -> descend x20 (recursive) -> event method with levels_back=20"
+          },
+          "when": {
+            "operation": "info"
+          },
+          "then": {
+            "function": "deep_top"
+          },
+          "witness": "raw_sink_bytes"
+        },
+        {
+          "id": "LOG-K07",
+          "name": "caller depth negative value clamps to zero",
+          "given": {
+            "format": "json",
+            "caller": true,
+            "levels_back": -3,
+            "call_shape": "outer -> direct_caller -> event method with levels_back=-3"
+          },
+          "when": {
+            "operation": "info"
+          },
+          "then": {
+            "function": "direct_caller"
+          },
+          "witness": "raw_sink_bytes"
+        },
+        {
+          "id": "LOG-K08",
+          "name": "caller depth context field named levels_back stays data",
+          "given": {
+            "format": "json",
+            "caller": true,
+            "context": {
+              "levels_back": 7
+            },
+            "call_shape": "outer -> direct_caller -> event method with context {levels_back: 7}, no override"
+          },
+          "when": {
+            "operation": "info"
+          },
+          "then": {
+            "function": "direct_caller",
+            "context": {
+              "levels_back": 7
+            }
+          },
+          "witness": "raw_sink_bytes"
+        },
+        {
+          "id": "LOG-K09",
+          "name": "caller depth non integer value raises an argument error",
+          "given": {
+            "format": "json",
+            "caller": true,
+            "levels_back": [
+              "1",
+              1.5,
+              true,
+              null
+            ]
+          },
+          "when": {
+            "operation": "info"
+          },
+          "then": {
+            "sink_records": []
+          },
+          "error": {
+            "category": "argument",
+            "argument": "levels_back"
           },
           "witness": "raw_sink_bytes"
         }
