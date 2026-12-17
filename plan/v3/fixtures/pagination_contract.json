@@ -125,6 +125,38 @@
       "cases": [
         "oversized_per_page_is_capped"
       ]
+    },
+    {
+      "id": "negative-offset-clamps-to-zero",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-02",
+      "rule": "A direct ?offset=-5 on the AutoCrud limit/offset path is clamped to 0 before it reaches SQL: the list endpoint returns 200 with offset 0 (page 1) and the full row set, never a negative offset. This is the limit/offset-path twin of PAGE-DEC-01's page-derived offset clamp.",
+      "why": "MEASURED (point 06, 2026-12-13): PAGE-DEC-01 forced offset >= 0 only on the page/per_page path (page < 1 -> page 1). A DIRECT ?offset=-5 on the limit/offset path still passed a negative offset straight to the driver - a hard 'OFFSET must not be negative' on PostgreSQL, a silent-wrong page on SQLite. Python/PHP/Ruby all had the gap; Node already clamped it via its offset->page->max(1) derivation. Owner-approved fix (idea 06): the limit/offset path did not stop a negative offset, and now does. PROVEN on real SQLite + real PostgreSQL, mutation-proven: drop the offset lower bound and the PostgreSQL case reproduces the negative-offset driver error.",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb",
+        "nodejs": "test/paginationClampContract.test.ts"
+      },
+      "cases": [
+        "negative_offset_clamps_to_zero"
+      ]
+    },
+    {
+      "id": "zero-or-negative-limit-clamps-to-one",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-02",
+      "rule": "A direct ?limit=0 (or negative) in the AutoCrud list handler is clamped to 1 before it reaches SQL: the list endpoint returns 200 with limit 1 and a one-row page (total still the true count), never a degenerate zero-limit page. The upper cap (MAX_PER_PAGE) is unchanged; this adds the lower bound.",
+      "why": "MEASURED (point 06, 2026-12-13): PAGE-DEC-01 only capped the UPPER bound (<= MAX_PER_PAGE). A ?limit=0 resolved to limit 0 in all four - a degenerate page (empty or whole-table depending on the driver) and a div-by-zero risk deriving the page (Node's offset->page conversion divides by the limit). Owner-approved fix. PROVEN on real SQLite + real PostgreSQL, mutation-proven: drop the limit lower bound and the envelope reports limit 0 again.",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb",
+        "nodejs": "test/paginationClampContract.test.ts"
+      },
+      "cases": [
+        "zero_or_negative_limit_clamps_to_one"
+      ]
     }
   ]
 }
