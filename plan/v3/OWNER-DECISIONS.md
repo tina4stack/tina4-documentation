@@ -313,3 +313,15 @@ Standing rule: when the frameworks differ and no ADR or owner decision settles i
   require a token, as `secure` routes do, and route lists and Swagger report that. The default stays
   false, with no behaviour change. ADR-0094 decision 7 amendment (2026-12-05);
   `autocrud_contract.json` `autocrud-secure-reads-is-opt-in`.
+
+## 2026-12-17 - Logger caller-depth override, point 02 (3.13.171, decided by the owner)
+
+- Logger caller depth (2, point 02) - DECIDED: approved. Every logger event method takes a
+  caller-depth override, `levels_back` (Python/Ruby keyword, PHP named argument `levelsBack`, Node
+  third positional `levelsBack`), so a logging wrapper can have the `function` stamp name its own
+  caller. The default of 0 is unchanged; the value is an integer, a negative one counts as 0, a
+  depth past the top of the stack omits the function, and any non-integer raises the logger
+  argument error (Decision 25). Additive; supersedes no decision. Started by Schalk
+  (py#426, php#488, rb#253, node#296, docs#263) and finished for 3.13.171;
+  `logger_contract.json` `logger-caller-depth`, LOG-K01 to LOG-K09; feature 002, "Caller-depth
+  override". Earlier text cited this as "approved 2026-12-07"; this entry is the record.
