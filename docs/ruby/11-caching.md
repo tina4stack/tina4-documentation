@@ -274,6 +274,8 @@ File cache stores each entry as a JSON file on disk. Slower than memory or Redis
 
 If a configured backend's driver is missing or its service is unreachable, Tina4 logs a warning and falls back to the **file** backend -- a real, working, persistent cache. It never degrades to a silent no-op. A degraded backend reports its real name (`file`) in `cache_stats`, so you can see the fallback happened.
 
+That covers start-up. If Redis or Valkey fails once the app is running, each cache call still serves its fail-open answer (a get is a miss, a set does nothing, a delete returns false, stats report a size of 0) and the cache logs a warning naming the operation: `Cache get failed; serving fail-open (backend error swallowed)`. You get at most one such line per operation a minute; the next one says how many failures were not logged in between. A plain miss is not an error and logs nothing.
+
 ---
 
 ## 6. The Direct Cache API

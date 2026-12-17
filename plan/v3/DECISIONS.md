@@ -44,7 +44,7 @@ Conventions:
 | ADR-0021 | [A session id is opaque, and an unverified credential is not an auth result](decisions/ADR-0021.md) (correction note 2026-12-04: PHP's own default is `session.use_strict_mode=0`, and the framework sets strict mode itself for the native session; decision 6 unchanged; the API-key item it left open is decided by ADR-0115) | Accepted |
 | ADR-0022 | [The queue promises at-least-once, and each backend keeps that promise the way its protocol allows](decisions/ADR-0022.md) | Accepted |
 | ADR-0023 | [The queue ack surface is job-centric, and a dead letter is a QUEUE](decisions/ADR-0023.md) | Accepted |
-| ADR-0024 | [The swap must work - a provider is an env var, never a code change](decisions/ADR-0024.md) | Accepted |
+| ADR-0024 | [The swap must work - a provider is an env var, never a code change](decisions/ADR-0024.md) (amended 2026-12-17: a swallowed Redis/Valkey cache error is logged, once per operation per 60 seconds; fixture `cache_contract.json`) | Accepted |
 | ADR-0025 | [The DocStore fallback imitates the driver - it is never the driver's job to imitate us](decisions/ADR-0025.md) | Accepted |
 | ADR-0026 | [The document store is named for the CATEGORY, never for one of its backends](decisions/ADR-0026.md) | Accepted |
 | ADR-0027 | [A session write() ttl of zero means use the configured default, not never expires](decisions/ADR-0027.md) (addendum 2026-12-04: `TINA4_SESSION_TTL=0` still never expires and its cookie carries no Max-Age; a negative, text or decimal value warns once and uses 3600) | Accepted |
@@ -195,3 +195,9 @@ earlier files carry an inline note at the changed clause.
 | New / amendment | Changes | Predecessor keeps |
 | --- | --- | --- |
 | ADR-0122 | REL-DEC-01 (feature 021): a foreign key field that opts in with `constraint=True` emits a real FOREIGN KEY and ON DELETE; Python's `on_delete` is accepted again with the opt-in; every foreign key column is indexed by default | read-side-only for a field that does not opt in; `on_delete` without the opt-in still raises; the Firebird no-foreign-key rule |
+
+### 3.13.171 owner decisions (2026-12-17)
+
+| New / amendment | Changes | Predecessor keeps |
+| --- | --- | --- |
+| ADR-0024 amendment 2026-12-17 (idea 07, approved 2026-12-07) | a Redis/Valkey cache operation that swallows a backend error logs `Cache <op> failed; serving fail-open (backend error swallowed)` naming get/set/delete/clear/stats, at most once per operation per 60 seconds with a count of the lines held back; the start-up probe never logs it; a raw-transport error reply is an error, and a rejected `SELECT` makes the backend unavailable | fail-open per operation; the construction-time fallback to file and its warning; a genuine miss logs nothing |

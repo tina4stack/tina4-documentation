@@ -334,6 +334,8 @@ Each entry is a file on disk. Slower than memory or Redis, but survives restarts
 
 If the configured backend's driver is missing, or the service is unreachable, or the credentials are wrong, the cache logs a warning and falls back to the **file** backend -- a real, persistent cache, never a silent no-op. Your code does not change; only the storage backend does.
 
+That covers start-up. If Redis or Valkey fails once the app is running, each cache call still serves its fail-open answer (a get is a miss, a set does nothing, a delete returns false, stats report a size of 0) and the cache logs a warning naming the operation: `Cache get failed; serving fail-open (backend error swallowed)`. You get at most one such line per operation a minute; the next one says how many failures were not logged in between. A plain miss is not an error and logs nothing.
+
 ---
 
 ## 6. Direct Key/Value API
