@@ -8,6 +8,6 @@ param([Parameter(Mandatory = $true, Position = 0)][string]$Framework,
       [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 
 $distro = if ($env:TINA4_WSL_DISTRO) { $env:TINA4_WSL_DISTRO } else { 'Ubuntu' }
-$script = (& wsl.exe -d $distro -- wslpath -a ($PSScriptRoot -replace '\', '/') ) + '/wsl-test'
+$script = (& wsl.exe -d $distro -- wslpath -a ($PSScriptRoot.Replace('\', '/'))) + '/wsl-test'
 & wsl.exe -d $distro -- bash $script $Framework @Rest
 exit $LASTEXITCODE
