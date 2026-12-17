@@ -871,7 +871,7 @@ Router.post("/cart/clear", async (req, res) => {
 
 **Cause:** Browsers do not send cookies cross-origin by default. You need both CORS configuration and explicit `credentials: "include"` in fetch.
 
-**Fix:** Set `CORS_CREDENTIALS=true` in `.env` and use `fetch(url, { credentials: "include" })` in your frontend JavaScript. Also set `TINA4_CORS_ORIGINS` to the specific frontend origin (not `*` -- wildcard does not work with credentials).
+**Fix:** Set `TINA4_CORS_CREDENTIALS=true` in `.env` and use `fetch(url, { credentials: "include" })` in your frontend JavaScript. Also set `TINA4_CORS_ORIGINS` to the specific frontend origin (not `*` -- the app refuses to start with `*` and credentials together).
 
 ### 4. File-based sessions on multi-server deployments
 
