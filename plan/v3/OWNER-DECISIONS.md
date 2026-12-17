@@ -68,6 +68,8 @@ is the authoritative "what was decided", the feature docs carry the detail.
 - ORM relationships cascade (21, REL-DEC-01) - DECIDED: relationships are READ-SIDE-ONLY. Referential
   integrity is the migrations/DB's job (consistent with the no-FK Firebird rule). DROP Python's `on_delete=`
   param that silently no-ops (a phantom API - do not ship a param that does nothing).
+  Superseded in part 2026-12-11 by ADR-0122: foreign key columns are indexed by default and a field may opt in
+  to a real constraint (`constraint=True`, with `on_delete`); read-side-only stays the default.
 - AutoCrud invalid-create status (27, CRUD-DEC-01) - DECIDED: return 422 Unprocessable Entity with the FIELD
   errors, consistent across all four (fixes PHP/Ruby's buggy 500 and Python's 400).
 - ORM result caching (25, CACHE-DEC-01) - DECIDED (owner overrode the drop-it recommendation): KEEP the

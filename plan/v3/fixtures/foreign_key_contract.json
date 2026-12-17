@@ -1,0 +1,120 @@
+{
+  "_comment": [
+    "ADR-0122 (owner decision 2026-12-11): a foreign key column is INDEXED by default and the",
+    "FOREIGN KEY constraint is OPT-IN, per field. Supersedes REL-DEC-01 in part: a field that does",
+    "not opt in still emits no REFERENCES / ON DELETE.",
+    "",
+    "Spellings (Python leads): Python ForeignKeyField(to=X, constraint=True, on_delete='cascade',",
+    "index=False); PHP $foreignKeys ['col' => ['model' => 'X', 'constraint' => true,",
+    "'on_delete' => 'cascade', 'index' => false]]; Ruby foreign_key_field :col, references: X,",
+    "constraint: true, on_delete: :cascade, index: false; Node { type: 'foreignKey',",
+    "references: 'X', constraint: true, onDelete: 'cascade', index: false }.",
+    "",
+    "NO MOCKS. Every engine case runs against the lab's REAL engines: SQLite file, PostgreSQL,",
+    "MySQL, MSSQL and Firebird. An index or a constraint is proven by reading the engine's own",
+    "catalogue (pg_indexes / information_schema.statistics / sys.indexes / PRAGMA index_list /",
+    "RDB$INDICES, and the engine's foreign key catalogue) and by the engine's own refusal of an",
+    "orphan insert or a restricted delete - never by string-matching the DDL alone. Each",
+    "on_delete action is proven by a real parent delete and a raw read of the child rows.",
+    "",
+    "Each invariant names a REAL suite file per framework carrying the SAME case names in each",
+    "language's idiom, which scripts/audit-contract-fixtures.py normalises and matches."
+  ],
+  "version": 1,
+  "decided": "2026-12-11",
+  "feature": "21 / 18 - ORM foreign key fields: index by default, opt-in FOREIGN KEY constraint with ON DELETE (ADR-0122)",
+  "engines": ["sqlite", "postgresql", "mysql", "mssql", "firebird"],
+  "index_name": {
+    "pattern": "idx_<table>_<column>",
+    "dot_in_table": "replaced by _",
+    "max_length": 63,
+    "when_longer": "first 54 characters + '_' + first 8 lowercase hex characters of sha1(full name)"
+  },
+  "on_delete": {
+    "accepted": ["cascade", "set null", "restrict", "no action"],
+    "also_accepted": ["set_null", "no_action", "any letter case"],
+    "default": "no action (no ON DELETE clause written)",
+    "mssql_restrict": "written as ON DELETE NO ACTION (MSSQL has no RESTRICT; its NO ACTION is checked at once)"
+  },
+  "cli_field_spec": {
+    "plain": "<column>:fk:<Model>",
+    "opt_in": "<column>:fk:<Model>:<cascade|set_null|restrict|no_action>",
+    "migration_index": "CREATE INDEX IF NOT EXISTS idx_<table>_<column> ON <table> (<column>);"
+  },
+  "invariants": [
+    {
+      "id": "fk-index-by-default",
+      "adr": "ADR-0122",
+      "rule": "create_table() indexes every foreign key column as idx_<table>_<column>, on every engine (Firebird included), unless the field says index=False (or is itself the primary key). The index is idempotent: IF NOT EXISTS on PostgreSQL and SQLite, a catalogue check on MySQL, MSSQL and Firebird. The migration runner honours CREATE INDEX IF NOT EXISTS on every engine the same way, so applying it twice leaves exactly one index.",
+      "why": "No engine indexes a referencing column without a constraint, and PostgreSQL, MSSQL and SQLite don't even with one: every relationship read was a full scan of the child table. Proven by reading each engine's index catalogue. Mutation: skip the index statement and the default case goes red; ignore index=False and the opt-out case goes red; drop the runner's IF NOT EXISTS handling and the idempotent case errors on MySQL/MSSQL/Firebird.",
+      "suites": {
+        "python": "tests/test_foreign_key_contract.py",
+        "php": "tests/ForeignKeyContractTest.php",
+        "ruby": "spec/foreign_key_contract_spec.rb",
+        "nodejs": "test/foreignKeyContract.test.ts"
+      },
+      "cases": [
+        "fk_column_is_indexed_by_default",
+        "index_false_creates_no_index",
+        "create_index_if_not_exists_is_idempotent_in_migrations"
+      ]
+    },
+    {
+      "id": "fk-constraint-opt-in",
+      "adr": "ADR-0122",
+      "rule": "A foreign key field without constraint=True emits no FOREIGN KEY: the engine's catalogue lists none and an orphan insert succeeds (REL-DEC-01 still holds for it). With constraint=True, create_table() adds FOREIGN KEY (<column>) REFERENCES <referenced table> (<referenced pk>) [ON DELETE <action>] on PostgreSQL, MySQL, MSSQL and SQLite: the catalogue lists it and the engine refuses an orphan insert. Each on_delete action really happens on a real parent delete: cascade removes the children, set null clears their column, restrict and the default no action refuse the delete. On MySQL with the constraint there is exactly one index on the column. On Firebird the opt-in raises ForeignKeyNotSupportedError from create_table() and no table is created. When the referenced table does not exist yet (and it is not a self-reference), create_table() creates nothing and returns false, naming the missing table.",
+      "why": "The owner chose an honest opt-in: nothing changes for existing models, and a field that asks for referential integrity gets it from the engine, or a loud error where the engine is not allowed to give it. Mutation: drop the FOREIGN KEY clause and the orphan, cascade, set null and restrict cases go red; emit it without the opt-in and the default case goes red; skip the Firebird check and the Firebird case goes red; drop the referenced-table check and the missing-table case goes red on SQLite (which would accept the DDL).",
+      "suites": {
+        "python": "tests/test_foreign_key_contract.py",
+        "php": "tests/ForeignKeyContractTest.php",
+        "ruby": "spec/foreign_key_contract_spec.rb",
+        "nodejs": "test/foreignKeyContract.test.ts"
+      },
+      "cases": [
+        "default_field_emits_no_constraint",
+        "opted_in_constraint_refuses_orphan_insert",
+        "on_delete_cascade_deletes_children",
+        "on_delete_set_null_clears_the_reference",
+        "on_delete_restrict_refuses_parent_delete",
+        "on_delete_default_no_action_refuses_parent_delete",
+        "mysql_constraint_leaves_exactly_one_index",
+        "firebird_constraint_raises_at_create_table",
+        "missing_referenced_table_fails_clearly"
+      ]
+    },
+    {
+      "id": "fk-on-delete-validation",
+      "adr": "ADR-0122",
+      "rule": "on_delete is checked when the model is defined (or, in PHP and Node, the first time the ORM reads the declaration). It raises the language's argument error for an unknown value (naming the accepted ones), for on_delete without constraint=True (it would be a phantom), and for set null on a required column.",
+      "why": "REL-DEC-01's rule against a parameter that does nothing still stands: on_delete is real only with the opt-in. Mutation: remove each check and its case goes red.",
+      "suites": {
+        "python": "tests/test_foreign_key_contract.py",
+        "php": "tests/ForeignKeyContractTest.php",
+        "ruby": "spec/foreign_key_contract_spec.rb",
+        "nodejs": "test/foreignKeyContract.test.ts"
+      },
+      "cases": [
+        "unknown_on_delete_raises_at_definition",
+        "on_delete_without_constraint_raises",
+        "set_null_on_required_column_raises"
+      ]
+    },
+    {
+      "id": "fk-generated-migration",
+      "adr": "ADR-0122",
+      "rule": "tina4 generate model takes <column>:fk:<Model> in --fields: the model gets the foreign key field and the migration gets an INTEGER column plus CREATE INDEX IF NOT EXISTS idx_<table>_<column>. A fourth part (cascade, set_null, restrict, no_action) opts in: the model field carries constraint and on_delete, and the migration's CREATE TABLE carries FOREIGN KEY ... REFERENCES <referenced table> (id) with the action. Applied by the real migration runner, the catalogue shows the index (and the constraint when opted in). Any other fourth part is refused and nothing is written.",
+      "why": "Generated migrations are the second DDL path; they must honour the same default and the same opt-in as create_table(). Mutation: drop the CREATE INDEX line and the plain case goes red; drop the FOREIGN KEY clause and the opt-in case goes red; accept any action and the refusal case goes red.",
+      "suites": {
+        "python": "tests/test_foreign_key_contract.py",
+        "php": "tests/ForeignKeyContractTest.php",
+        "ruby": "spec/foreign_key_contract_spec.rb",
+        "nodejs": "test/foreignKeyContract.test.ts"
+      },
+      "cases": [
+        "generated_fk_migration_indexes_without_constraint",
+        "generated_fk_migration_with_action_adds_constraint",
+        "generated_fk_with_unknown_action_writes_nothing"
+      ]
+    }
+  ]
+}

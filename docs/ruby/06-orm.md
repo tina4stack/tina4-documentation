@@ -540,6 +540,32 @@ foreign_key_field :user_id, references: User, related_name: :blog_posts
 
 If the referenced class is defined later, the framework handles deferred wiring: as soon as the referenced class applies its own field definitions, the `has_many` is injected.
 
+### Foreign key indexes and constraints
+
+When `create_table` or a migration from `tina4 generate model` builds the table, it will index every `foreign_key_field` column as `idx_<table>_<column>`, on every engine. Without that index, PostgreSQL would scan the whole child table for every join on the column and for every parent you delete, because PostgreSQL never indexes a referencing column on its own. `index: false` leaves the index out.
+
+The database won't refuse an orphan row unless the field asks it to. `constraint: true` adds a real `FOREIGN KEY ... REFERENCES` clause, and `on_delete:` picks what happens to the children when a parent row goes:
+
+```ruby
+class BlogPost < Tina4::ORM
+  table_name "posts"
+  integer_field :id, primary_key: true
+  string_field :title
+  foreign_key_field :author_id, references: Author, related_name: "posts",
+                    constraint: true, on_delete: :cascade
+end
+```
+
+`on_delete:` takes `:cascade`, `:set_null`, `:restrict` or `:no_action` (the default, which writes no clause). It only works alongside `constraint: true`: on its own it throws `ArgumentError`, because nothing would act on it. The constraint is written on PostgreSQL, MySQL, Microsoft SQL Server (MSSQL) and SQLite. Firebird keeps Tina4's no-foreign-key rule, so `constraint: true` there throws `Tina4::ForeignKeyNotSupportedError` and creates nothing, while the index still goes in. Create the parent table first: if it isn't there yet, `create_table` returns `false` and logs the missing table's name.
+
+The generator takes the same choice: `--fields "author_id:fk:Author"` indexes the column, and `"author_id:fk:Author:cascade"` adds the constraint too (`set_null`, `restrict` and `no_action` work the same way).
+
+A table that already exists keeps the DDL it was built with. Add the index in a migration:
+
+```sql
+CREATE INDEX idx_posts_author_id ON posts (author_id);
+```
+
 ### Declarative Relationships
 
 Define relationships at the class level. The ORM creates accessor methods on each instance.
@@ -1271,9 +1297,9 @@ end
 
 **Problem:** You save a post with `author_id = 999` and it succeeds, even though no author with ID 999 exists.
 
-**Cause:** SQLite does not enforce foreign key constraints by default. The ORM defines the relationship through `has_many`/`belongs_to` declarations, but the database itself may not enforce it.
+**Cause:** The `foreign_key_field` doesn't ask for a constraint. On its own it wires the relationship accessors and indexes the column; the database gets no `FOREIGN KEY`, so nothing stops the orphan.
 
-**Fix:** Enable SQLite foreign keys with `PRAGMA foreign_keys = ON;` in a migration, or validate the foreign key in your route handler before saving.
+**Fix:** Add `constraint: true` to the field (and `on_delete:` if children should follow their parent), or add the constraint in a migration for a table that already exists. See [Foreign key indexes and constraints](#foreign-key-indexes-and-constraints).
 
 ### 7. N+1 query problem
 
