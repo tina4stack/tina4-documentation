@@ -35,7 +35,7 @@ TINA4_TEMPLATE_CACHE_TTL=true
 
 ```
 
-`TINA4_RATE_LIMIT` switches the rate limiter on; without it there is none. Under php-fpm the counts live in the shared cache (`TINA4_CACHE_BACKEND=redis`, `valkey` or `memcached`) or in small files under `data/ratelimit/`, so every worker sees them. A value that isn't a positive whole number makes every request answer 500, so check it before you deploy.
+`TINA4_RATE_LIMIT` switches the rate limiter on; without it there is none. The counts live in memory (`TINA4_RATE_LIMIT_URL=memory://`), which works for one long-lived process such as the `cli` runtime. Behind a web server (php-fpm, Apache, CGI, FrankenPHP or `php -S`) Tina4 counts more than one process, and so does `TINA4_SERVE_WORKERS` or `WEB_CONCURRENCY` above 1, so point `TINA4_RATE_LIMIT_URL` at Redis or Valkey (`redis://redis:6379/0`) and every process will count against one quota. With the limiter on, `memory://` there, a Redis that doesn't answer at startup, or a value that can't work makes every request answer 500 (the built-in server doesn't start), so check them before you deploy.
 
 ### Key Differences from Development
 

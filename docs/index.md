@@ -157,7 +157,7 @@ One Twig-compatible engine. Variables, loops, template inheritance with `{{ pare
 == 🗃️ Six Databases, One ORM
 SQLite, PostgreSQL, MySQL, MSSQL, Firebird, MongoDB. `Database::create("sqlite:///app.db")` works anywhere. `sqlite:///path` is relative to your project root, the same convention across all four frameworks.
 == 🔐 Secure by Default
-GET routes are public, POST/PUT/PATCH/DELETE require a bearer token. JWT (HS256/RS256), PBKDF2 password hashing, rate limiting, CSRF form tokens, all built in. Rate limiting and CSRF checks are one setting away (`TINA4_RATE_LIMIT`, `TINA4_CSRF`); Node.js runs the rate limiter from the start.
+GET routes are public, POST/PUT/PATCH/DELETE require a bearer token. JWT (HS256/RS256), PBKDF2 password hashing, rate limiting, CSRF form tokens, all built in. Rate limiting and CSRF checks are one setting away (`TINA4_RATE_LIMIT`, `TINA4_CSRF`).
 == 📋 Swagger at /swagger
 Add an `@description` decorator to your route. Visit `/swagger`. Your API docs appear, typed, grouped, ready for your team.
 == 🪢 GraphQL Included

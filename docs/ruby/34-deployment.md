@@ -710,7 +710,7 @@ Scaling introduces shared-state problems. When four instances serve requests, ea
 
 **Cache:** Use Redis as the cache backend so all instances share the same cache.
 
-**Rate limiting:** The built-in limiter keeps its counts in memory, per process. Four instances (or four Puma workers) each keep their own count, so a client can make up to four times `TINA4_RATE_LIMIT` before every instance refuses it. That is a known limitation for now. If you need one shared limit, enforce it at the load balancer as well.
+**Rate limiting:** With `TINA4_RATE_LIMIT` on, point `TINA4_RATE_LIMIT_URL` at Redis or Valkey (`redis://redis:6379/0`) so every Puma worker and every instance takes tokens from one bucket. Tina4 learns the worker count from `WEB_CONCURRENCY`: with `memory://` and a value above 1 the boot stops instead of quietly multiplying the limit. Set `WEB_CONCURRENCY` explicitly, since the `config/puma.rb` above falls back to 2 workers when it's unset and Tina4 would count one. Separate instances can't be counted at all, so they need the shared URL too.
 
 ---
 

@@ -146,7 +146,7 @@ Set `TINA4_CORS_ORIGINS` in `.env` and Tina4 applies CORS headers globally. The 
 
 ## 4. Built-in RateLimiter
 
-Prevents a single client from flooding your API. Tracks requests per IP. Returns `429 Too Many Requests` when exceeded.
+Prevents a single client from flooding your API. Keeps a token bucket per IP: the limit is the burst, and tokens come back at limit/window a second. Returns `429 Too Many Requests` when the bucket is empty, and a refused request takes no token.
 
 Setting `TINA4_RATE_LIMIT` in `.env` switches it on:
 
@@ -155,19 +155,21 @@ TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-100 requests per 60 seconds per IP. Unset, there is no limiter; `TINA4_RATE_WINDOW` defaults to 60 seconds. `App::start()` reads the policy once and attaches the limiter globally, so there's nothing to register. `false`, `0`, `no` or `off` switches every limiter off, and that is logged once. A value that isn't a positive whole number throws `RateLimitConfigError` naming the setting: the built-in server doesn't start, and under php-fpm, Apache or `php -S` every request answers 500 until you fix it.
+A burst of 100 requests per IP, refilled over 60 seconds. `true` (or `on`, `yes`) uses 240. Unset, there is no limiter; `TINA4_RATE_WINDOW` defaults to 60 seconds and takes decimals. `App::start()` reads the policy once and the router counts every request, so there's nothing to register. `false`, `0`, `no` or `off` switches every limiter off, and that is logged once. A value that can't work, in `TINA4_RATE_LIMIT`, `TINA4_RATE_WINDOW`, `TINA4_RATE_LIMIT_URL` or `TINA4_TRUSTED_PROXIES`, throws `RateLimitConfigError` naming the setting: the built-in server doesn't start, and under php-fpm, Apache or `php -S` every request answers 500 until you fix it.
 
-When exceeded, the `beforeRateLimit` method sets a 429 status on the response, which short-circuits the handler. The response includes rate limit headers:
+When a client runs out, the response is a 429 with `Retry-After`, `Cache-Control: no-store` and the body `{"error":"Too Many Requests","status":429,"retry_after":42}`. Every allowed response carries the rate-limit headers, and `X-RateLimit-Reset` is the Unix time the bucket will be full again:
 
 ```
 X-RateLimit-Limit: 100
-X-RateLimit-Remaining: 0
-Retry-After: 42
+X-RateLimit-Remaining: 99
+X-RateLimit-Reset: 1767225645
 ```
 
-The global limiter runs before route matching and the auth gate. A 404, a static file and a failed sign-in all count, which makes it the tool for slowing down password guessing. Health and readiness probes are never counted.
+The global limiter runs before route matching and the auth gate. A 404, a static file, a `HEAD`, a bare `OPTIONS` and a failed sign-in all count, which makes it the tool for slowing down password guessing. Health and readiness probes (exact paths only) and a valid CORS preflight are never counted. `RateLimiterMiddleware`, or a `new RateLimiter()` with no numbers, uses the same buckets and never counts a request twice.
 
-The counts outlive the request. With one long-lived process they stay in memory. Under php-fpm, Apache, `php -S`, or the built-in server's fork and worker modes, they live where every process sees them: the shared cache named by `TINA4_CACHE_BACKEND` (Redis, Valkey and Memcached count with an atomic increment), or without one, a small locked file per client under `data/ratelimit/`. The client address is `$request->ip`, which reads forwarding headers only from a proxy listed in `TINA4_TRUSTED_PROXIES`. Behind an unlisted proxy every client shares one limit.
+The counts live where `TINA4_RATE_LIMIT_URL` says. `memory://`, the default, holds them in one long-lived process, such as the built-in server, whose per-request fork is counted in its parent. php-fpm, Apache, CGI and `php -S` start every request in a fresh process, and `TINA4_SERVE_WORKERS` or `WEB_CONCURRENCY` above 1 runs several, so there the limiter needs Redis or Valkey: `TINA4_RATE_LIMIT_URL=redis://:password@redis:6379/0`. With the limiter on, `memory://` in those setups, or a Redis that doesn't answer at startup, fails the start the same way as a bad value. If Redis stops answering later, requests are let through, one error is logged a minute, and `\Tina4\Middleware\RateLimit::isDegraded()` returns `true` until it's back. It never falls back to memory.
+
+The client address is `$request->ip`, which reads forwarding headers only from a proxy listed in `TINA4_TRUSTED_PROXIES`. A malformed `X-Forwarded-For` from that proxy is ignored and the proxy's own address is used. Behind an unlisted proxy every client shares one limit.
 
 ### Built-in RequestLogger
 
@@ -1045,11 +1047,13 @@ Router::group("/api/partner", function () {
 
 **Fix:** Register `Middleware::use(CorsMiddleware::class)`. It handles `OPTIONS` and returns correct CORS headers. Or set `TINA4_CORS_ORIGINS` in `.env` for global handling.
 
-### 5. Rate Limiter Counts Preflight Requests
+### 5. Rate Limiter and Preflight Requests
 
-**Problem:** Frontend hits rate limit faster than expected. Every `POST` counts as two (OPTIONS + POST).
+**Problem:** You expect every `POST` from the browser to count twice, once for its `OPTIONS` preflight.
 
-**Fix:** Register `CorsMiddleware` before `RateLimiter` globally. CORS handles `OPTIONS` and short-circuits with 204. The rate limiter only sees real requests.
+**Cause:** It doesn't. A valid CORS preflight (an `OPTIONS` with `Origin` and `Access-Control-Request-Method`) is never counted, whatever order the middleware is in. A bare `OPTIONS` without those headers does count.
+
+**Fix:** Nothing to change. Size `TINA4_RATE_LIMIT` for the real requests a client makes.
 
 ### 6. Middleware File Not Auto-Loaded
 
@@ -1581,46 +1585,35 @@ if (freshToken) {
 
 Brute-force login attempts. Credential stuffing. API abuse. Rate limiting stops all of them.
 
-Tina4 includes a sliding-window rate limiter that tracks requests per IP address. Setting `TINA4_RATE_LIMIT` switches it on:
+Tina4 includes a token-bucket rate limiter that tracks requests per IP address. Setting `TINA4_RATE_LIMIT` switches it on:
 
 ```bash
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-One hundred requests per sixty seconds per IP. Exceed the limit and the server returns `429 Too Many Requests` with headers telling the client when to retry:
+A burst of one hundred requests per IP, refilled over sixty seconds. Run out and the server returns `429 Too Many Requests` with headers telling the client when to retry:
 
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 1767225645
-Retry-After: 45
+Retry-After: 1
 ```
 
-`X-RateLimit-Reset` is a Unix timestamp. `TINA4_RATE_LIMIT=off` (or `false`, `0`, `no`) switches it off, and a value that isn't a positive whole number stops the start with `RateLimitConfigError`. The global limiter runs before route matching and the auth gate, so every failed sign-in counts against the caller. That's the limiter to lean on against password guessing.
+`X-RateLimit-Reset` is the Unix time the bucket will be full again. `TINA4_RATE_LIMIT=off` (or `false`, `0`, `no`) switches it off, `true` turns it on at 240, and a value that can't work stops the start with `RateLimitConfigError`. The global limiter runs before route matching and the auth gate, so every failed sign-in counts against the caller. That's the limiter to lean on against password guessing.
 
-For login routes, consider a stricter limit:
+For login routes, consider a stricter limit of its own on top. `new RateLimiter($limit, $window)` keeps its own buckets and runs after the auth gate:
 
 ```php
 use Tina4\Router;
 use Tina4\Request;
 use Tina4\Response;
-use Tina4\Middleware;
-
-class LoginRateLimit extends Middleware
-{
-    public static function beforeRateCheck(Request $request, Response $response): array
-    {
-        // Custom rate limiter: 5 attempts per 60 seconds for login
-        $ip = $request->ip;
-        // ... implement per-route rate limiting ...
-        return [$request, $response];
-    }
-}
+use Tina4\Middleware\RateLimiter;
 
 Router::post("/api/login", function (Request $request, Response $response) {
     // ... login logic ...
-})->noAuth()->middleware(LoginRateLimit::class);
+})->noAuth()->middleware([new RateLimiter(5, 60)]); // 5 attempts per 60 seconds
 ```
 
 ---
@@ -1664,7 +1657,7 @@ Before you deploy, verify:
 - [ ] Session is regenerated after login (prevents session fixation).
 - [ ] Passwords are hashed with `Auth::hashPassword()` - never stored in plain text.
 - [ ] File uploads are validated and size-limited (`TINA4_MAX_UPLOAD_SIZE`).
-- [ ] `TINA4_RATE_LIMIT` is set, so the global limiter counts failed sign-ins.
+- [ ] `TINA4_RATE_LIMIT` is set, so the global limiter counts failed sign-ins. Under php-fpm, Apache or several workers, `TINA4_RATE_LIMIT_URL` points at Redis or Valkey.
 - [ ] A TLS-terminating proxy is listed in `TINA4_TRUSTED_PROXIES` (or `TINA4_SESSION_SECURE=true`).
 - [ ] Expired sessions redirect to login with a return URL.
 

@@ -86,29 +86,29 @@ There is nothing to attach. The server adds the CORS headers to every response a
 
 ## 4. Built-in RateLimiter
 
-Rate limiting stops a single client from overwhelming your API. It is off until you set `TINA4_RATE_LIMIT` in `.env`:
+Rate limiting stops a single client from overwhelming your API. It keeps a token bucket per client address: the limit is the burst, tokens come back at limit/window a second, and a refused request takes no token. It is off until you set `TINA4_RATE_LIMIT` in `.env`:
 
 ```bash
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-That allows 100 requests per 60 seconds per client address. `Tina4.initialize!` reads both settings once, at boot. With `TINA4_RATE_LIMIT` set, it attaches the limiter globally, where it runs before route matching and before the auth gate, so a 404 and a failed sign-in count like any other request. `TINA4_RATE_WINDOW` defaults to 60 seconds.
+That allows a burst of 100 requests per client address, refilled over 60 seconds. `true` (or `on`, `yes`) uses 240. `Tina4.initialize!` reads the settings once, at boot. With the limiter on, the dispatcher counts every request before route matching and before the auth gate, so a 404, a `HEAD`, a bare `OPTIONS` and a failed sign-in count like any other request. `TINA4_RATE_WINDOW` defaults to 60 seconds and takes decimals.
 
 - `false`, `0`, `no` or `off` switches every limiter off, and the boot logs that once.
-- Any other value that isn't a positive whole number stops the boot with `Tina4::RateLimitConfigError`, naming the setting.
-- Health and readiness probes (`/health`, `/__health`, `/ready`, `/__ready` and the paths in `TINA4_HEALTH_PATH` / `TINA4_READINESS_PATH`) are never counted.
-- The client address is `request.ip`, which reads forwarded headers only from a proxy listed in `TINA4_TRUSTED_PROXIES`. Behind an unlisted proxy every client shares the proxy's address.
+- A value that can't work, in `TINA4_RATE_LIMIT`, `TINA4_RATE_WINDOW`, `TINA4_RATE_LIMIT_URL` or `TINA4_TRUSTED_PROXIES`, stops the boot with `Tina4::RateLimitConfigError`, naming the setting.
+- Health and readiness probes (the exact paths `/health`, `/__health`, `/ready`, `/__ready` and the paths in `TINA4_HEALTH_PATH` / `TINA4_READINESS_PATH`) and a valid CORS preflight are never counted.
+- The client address is `request.ip`, which reads forwarded headers only from a proxy listed in `TINA4_TRUSTED_PROXIES`. A malformed `X-Forwarded-For` from that proxy is ignored and the proxy's own address is used. Behind an unlisted proxy every client shares the proxy's address.
 
-When a client exceeds the limit it gets a 429 with a `Retry-After` header:
+Every allowed response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`, the Unix time the bucket will be full again. When a client runs out it gets a 429 with `Retry-After` and `Cache-Control: no-store`:
 
 ```json
-{"error":"Too Many Requests","retry_after":42}
+{"error":"Too Many Requests","status":429,"retry_after":42}
 ```
 
 ### One Policy, Two Places
 
-There is one limit, set in `.env`. You can also attach `Tina4::RateLimiterMiddleware` to a route or group, which gives those routes a count of their own on top of the global one. It runs after the auth gate, so it never sees a request the gate refused. To slow down sign-in guessing, rely on the global limiter: it counts every failed attempt.
+There is one global limit, set in `.env`. Attaching `Tina4::RateLimiterMiddleware` to a route or group uses the same buckets, so a request the dispatcher already counted is never counted twice. A route that needs a limit of its own uses `Tina4::RateLimiter.new(limit:, window:)`, which keeps its own buckets on top of the global ones. Route middleware runs after the auth gate, so it never sees a request the gate refused. To slow down sign-in guessing, rely on the global limiter: it counts every failed attempt.
 
 ```ruby
 Tina4::Router.post("/api/contact", middleware: [Tina4::RateLimiterMiddleware]) do |request, response|
@@ -116,7 +116,7 @@ Tina4::Router.post("/api/contact", middleware: [Tina4::RateLimiterMiddleware]) d
 end.no_auth
 ```
 
-Counts live in memory, per process. Under Puma with several workers, each worker keeps its own count, so a client can make up to the limit times the number of workers. That is a known limitation until the counts move to a shared store.
+Counts live in memory, per process (`TINA4_RATE_LIMIT_URL=memory://`). Under Puma with several workers, point `TINA4_RATE_LIMIT_URL` at Redis or Valkey (`redis://:password@redis:6379/0`) and every worker will take tokens from one bucket. With the limiter on, `memory://` and `WEB_CONCURRENCY` above 1 stop the boot, and so does a Redis that doesn't answer. If Redis stops answering later, requests are let through, one error is logged a minute, and `Tina4::RateLimiter.degraded?` returns `true` until it's back.
 
 ### Built-in RequestLoggerMiddleware
 
@@ -371,7 +371,7 @@ For a single middleware, pass a string. For multiple, pass an array. Each middle
 Groups apply middleware to every route inside them:
 
 ```ruby
-# Public API -- its own rate-limit count (CORS comes from the server)
+# Public API -- counted by the global rate limiter (CORS comes from the server)
 Tina4::Router.group("/api/public", middleware: [Tina4::RateLimiterMiddleware]) do
 
   get("/products") do |request, response|
@@ -1190,30 +1190,30 @@ if (freshToken) {
 
 Brute-force login attempts. Credential stuffing. API abuse. Rate limiting stops all of them.
 
-Tina4 includes a sliding-window rate limiter that tracks requests per client address. Setting `TINA4_RATE_LIMIT` switches it on at boot:
+Tina4 includes a token-bucket rate limiter that tracks requests per client address. Setting `TINA4_RATE_LIMIT` switches it on at boot:
 
 ```bash
 TINA4_RATE_LIMIT=100
 TINA4_RATE_WINDOW=60
 ```
 
-One hundred requests per sixty seconds per address. Exceed the limit and the server returns `429 Too Many Requests` with headers telling the client when to retry:
+A burst of one hundred requests per address, refilled over sixty seconds. Run out and the server returns `429 Too Many Requests` with headers telling the client when to retry:
 
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 1767225645
-Retry-After: 45
+Retry-After: 1
 ```
 
-The global limiter runs before route matching and the auth gate, so failed sign-ins count. That makes it the limiter for slowing down password guessing. For login routes, you can add a stricter check of your own:
+`X-RateLimit-Reset` is the Unix time the bucket will be full again. The global limiter runs before route matching and the auth gate, so failed sign-ins count. That makes it the limiter for slowing down password guessing. For login routes, you can add a stricter limit of your own on top:
 
 ```ruby
+LOGIN_LIMITER = Tina4::RateLimiter.new(limit: 5, window: 60) # 5 attempts per 60 seconds
+
 class LoginRateLimit
   def self.before_rate_check(request, response)
-    # Custom rate limiter: 5 attempts per 60 seconds for login
-    ip = request.ip
-    # ... implement per-route rate limiting ...
+    LOGIN_LIMITER.apply(request.ip, response) # writes the 429 when the bucket is empty
     [request, response]
   end
 end
@@ -1264,7 +1264,7 @@ Before you deploy, verify:
 - [ ] Sign-in calls `request.session.regenerate` before storing the user, so the id the browser had before sign-in can't open the signed-in session.
 - [ ] Passwords are hashed with `Tina4::Auth.hash_password()`, never stored in plain text.
 - [ ] File uploads are validated and size-limited (`TINA4_MAX_UPLOAD_SIZE`).
-- [ ] `TINA4_RATE_LIMIT` is set, so the global limiter counts every request, failed sign-ins included.
+- [ ] `TINA4_RATE_LIMIT` is set, so the global limiter counts every request, failed sign-ins included. With several Puma workers, `TINA4_RATE_LIMIT_URL` points at Redis or Valkey.
 - [ ] Expired sessions redirect to login with a return URL.
 
 ---
