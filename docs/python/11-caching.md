@@ -232,7 +232,7 @@ async def route_a(request, response):
 async def route_b(request, response):
     return response({"ok": True})
 
-# 3. The @cached decorator for a per-route TTL override
+# 3. The @cached decorator: no middleware needed, its own TTL (above or below @get)
 @cached(max_age=120)
 @get("/api/c")
 async def route_c(request, response):
@@ -241,15 +241,16 @@ async def route_c(request, response):
 
 ### Response cache headers
 
-On a cached route, the middleware adds two headers:
+The response cache adds two headers to a response it stores or serves:
 
 ```
 X-Cache: HIT
 X-Cache-TTL: 247
 ```
 
-- `X-Cache` is `HIT` (served from cache) or `MISS` (your handler ran)
-- `X-Cache-TTL` is the seconds the entry has left on a HIT, or the TTL it was stored with on a MISS
+- `X-Cache` is `MISS` when your handler ran and the response was stored, and `HIT` when it came from the cache.
+- `X-Cache-TTL` is the seconds the stored copy will live on a `MISS` (the route's TTL, cut to the response's own `max-age`), and the seconds it has left on a `HIT`.
+- A response the cache doesn't store, such as a `no-store` one, gets neither header.
 
 The middleware does **not** set `Cache-Control`. Browser- and CDN-cache directives are your application's call -- add them yourself if you want them.
 

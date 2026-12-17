@@ -72,11 +72,14 @@ This chapter lists every variable the Node.js framework reads, grouped by subsys
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_CORS_ORIGINS` | _(empty)_ | Comma-separated allowed origins. Empty denies every cross-origin request; set the origins your front end is served from. `*` allows any origin and has to be set explicitly. |
-| `TINA4_CORS_METHODS` | `GET,POST,PUT,PATCH,DELETE,OPTIONS` | Comma-separated list of allowed methods on preflight responses. |
-| `TINA4_CORS_HEADERS` | `Content-Type,Authorization` | Comma-separated list of allowed request headers on preflight responses. |
-| `TINA4_CORS_MAX_AGE` | `86400` | Preflight cache lifetime in seconds. |
-| `TINA4_CORS_CREDENTIALS` | `true` | Sets `Access-Control-Allow-Credentials`. |
+| `TINA4_CORS_ORIGINS` | _(empty)_ | Allowed origins, comma-separated or a JSON array. Empty denies every cross-origin request; set the origins your front end is served from. Each is `scheme://host[:port]` (http or https, no path, query, userinfo or wildcard host) or `null`, compared lower-cased with the default port dropped. `*` allows any origin, must be the only entry and has to be set explicitly. |
+| `TINA4_CORS_METHODS` | `GET, POST, PUT, DELETE, PATCH, OPTIONS` | Allowed request methods (HTTP method tokens). |
+| `TINA4_CORS_HEADERS` | `Content-Type,Authorization,X-Request-ID` | Allowed request headers (header-name tokens). |
+| `TINA4_CORS_EXPOSE_HEADERS` | `X-Request-ID` | Sent as `Access-Control-Expose-Headers` on an allowed cross-origin response, never on a preflight or a refusal, so browser code can read those headers. `*` is not accepted. |
+| `TINA4_CORS_CREDENTIALS` | `false` | Send `Access-Control-Allow-Credentials: true` to a listed origin. Required for cross-origin cookies. `true`/`false`/`1`/`0`/`yes`/`no`/`on`/`off`. |
+| `TINA4_CORS_MAX_AGE` | `86400` | Preflight cache lifetime in whole seconds, 0 or more. |
+
+The six settings are read once, at startup, after `.env` is loaded. An empty value takes the default. A value that cannot work stops startup with `CorsConfigError` from `startServer()` naming the setting, and `TINA4_CORS_ORIGINS=*` with `TINA4_CORS_CREDENTIALS=true` names both.
 
 ---
 
@@ -468,7 +471,7 @@ TINA4_FRAME_OPTIONS=DENY
 TINA4_SESSION_SECURE=true
 ```
 
-Never pair `TINA4_CORS_CREDENTIALS=true` with `TINA4_CORS_ORIGINS=*`. Name your real origins instead.
+Never pair `TINA4_CORS_CREDENTIALS=true` with `TINA4_CORS_ORIGINS=*`: the app refuses to start with it. Name your real origins instead.
 
 ### The dev dashboard AI, kept local
 

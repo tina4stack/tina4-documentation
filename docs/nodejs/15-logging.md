@@ -203,7 +203,42 @@ async function fetchDashboardData(userId: number) {
 
 ---
 
-## 8. Exercise: Add Logging to an Existing API
+## 8. Naming the Calling Function
+
+Set `TINA4_LOG_FUNC=true` and every entry carries a `function` field: the function that made the log call. It is off by default, because finding the caller means walking the stack on every call.
+
+```bash
+TINA4_LOG_FUNC=true
+TINA4_LOG_FORMAT=json
+```
+
+```typescript
+function saveOrder(orderId: number) {
+  Log.info("Order saved", { order_id: orderId });
+}
+```
+
+```json
+{"timestamp":"2026-12-17T10:00:00.000Z","level":"INFO","message":"Order saved","function":"saveOrder","context":{"order_id":42}}
+```
+
+A helper that logs for its caller would stamp its own name every time. Pass `levelsBack`, the third argument, as `1` and the stamp names the helper's caller instead:
+
+```typescript
+function audit(message: string, context?: Record<string, unknown>) {
+  Log.info(message, context, 1);
+}
+
+function saveOrder(orderId: number) {
+  audit("Order saved", { order_id: orderId });   // "function": "saveOrder", not "audit"
+}
+```
+
+`levelsBack` is an integer. `0` (the default) names the direct caller. A negative value counts as `0`, and a value past the top of the stack leaves `function` out. Anything else, such as `"1"` or `1.5`, throws `LogArgumentError`. An anonymous function counts as one frame. A context field called `levels_back` is plain data. Every event method takes it: `debug`, `info`, `warning`, `error` and `critical`.
+
+---
+
+## 9. Exercise: Add Logging to an Existing API
 
 Take the product listing endpoint from Chapter 11 and add structured logging at every meaningful point.
 
@@ -225,7 +260,7 @@ Take the product listing endpoint from Chapter 11 and add structured logging at 
 
 ---
 
-## 9. Solution
+## 10. Solution
 
 ```typescript
 import { Router, Log, cacheGet, cacheSet } from "tina4-nodejs";
@@ -299,7 +334,7 @@ Router.get("/api/products/logged", async (req, res) => {
 
 ---
 
-## 10. Gotchas
+## 11. Gotchas
 
 ### 1. Logging sensitive data
 

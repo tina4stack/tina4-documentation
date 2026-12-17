@@ -195,7 +195,42 @@ Available predicates: `debug?`, `info?`, `warning?`, `error?`.
 
 ---
 
-## 12. Gotchas
+## 12. Naming the Calling Method
+
+Set `TINA4_LOG_FUNC=true` and every entry carries a `function` field: the method that made the log call. It is off by default, because finding the caller means walking the stack on every call.
+
+```bash
+TINA4_LOG_FUNC=true
+TINA4_LOG_FORMAT=json
+```
+
+```ruby
+def save_order(order_id)
+  Tina4::Log.info("Order saved", order_id: order_id)
+end
+```
+
+```json
+{"timestamp":"2026-12-17T10:00:00.000Z","level":"INFO","message":"Order saved","function":"save_order","context":{"order_id":42}}
+```
+
+A helper that logs for its caller would stamp its own name every time. Pass `levels_back: 1` and the stamp names the helper's caller instead:
+
+```ruby
+def audit(message, **context)
+  Tina4::Log.info(message, levels_back: 1, **context)
+end
+
+def save_order(order_id)
+  audit("Order saved", order_id: order_id)   # "function": "save_order", not "audit"
+end
+```
+
+`levels_back` is an `Integer`. `0` (the default) names the direct caller. A negative value counts as `0`, and a value past the top of the stack leaves `function` out. Anything else, such as `"1"` or `1.5`, raises `Tina4::LogArgumentError`. A lambda or block counts as one frame. Keywords other than `levels_back:` are context, and a hash key called `"levels_back"` is plain data. Every event method takes it: `debug`, `info`, `warning`, `error` and `critical`.
+
+---
+
+## 13. Gotchas
 
 ### 1. Never log passwords or tokens
 

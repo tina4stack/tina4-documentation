@@ -190,15 +190,16 @@ TINA4_CACHE_MAX_ENTRIES=1000  # maximum cached entries (LRU eviction)
 
 ### Cache headers
 
-The `ResponseCache` middleware stamps two headers on every response it handles:
+The response cache adds two headers to a response it stores or serves:
 
 ```
 X-Cache: HIT
 X-Cache-TTL: 247
 ```
 
-- `X-Cache: HIT` or `X-Cache: MISS` tells you whether the response came from cache
-- `X-Cache-TTL` shows the remaining TTL in seconds on a HIT, or the configured TTL on a MISS
+- `X-Cache` is `MISS` when your handler ran and the response was stored, and `HIT` when it came from the cache.
+- `X-Cache-TTL` is the seconds the stored copy will live on a `MISS` (the route's TTL, cut to the response's own `max-age`), and the seconds it has left on a `HIT`.
+- A response the cache doesn't store, such as a `no-store` one, gets neither header.
 
 ### Caching with query parameters
 

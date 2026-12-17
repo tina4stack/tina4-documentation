@@ -22,9 +22,15 @@
     "fixed. Each rule below is an instance of something that was broken.",
     "",
     "HOW THIS IS CHECKED: see scripts/audit-contract-fixtures.py. An empty 'cases'",
-    "list means OWED - declared, not yet proven."
+    "list means OWED - declared, not yet proven.",
+    "",
+    "Version 3 (3.13.171): x-cache-ttl-reports-the-entry-lifetime, Python's rule for",
+    "X-Cache / X-Cache-TTL in all four (owner decision 2026-12-17).",
+    "Version 2 (3.13.171): a-route-declared-cached-is-response-cached. Each framework",
+    "carries a byte-identical copy of this file in its fixtures folder, and the route",
+    "cache runner reads route_cache_declaration from it."
   ],
-  "version": 1,
+  "version": 3,
   "decided": "2026-08-03",
   "adr": "ADR-0024",
   "invariants": [
@@ -212,22 +218,48 @@
       "status": "PROVEN in all four 2026-12-05: tina4-python#399, tina4-php#457, tina4-ruby#228 and tina4-nodejs#271 merged into v3 (python 05803624, php 6f4d67a8, ruby ae8c4c9, nodejs e69e3661), CI green with every case run. Real dispatch, real tokens, real sessions, the real cache backend, no test doubles. Mutation-proved in all four (five mutations each: key by URL only, session not treated as a credential, raw credential in the key, lookup ignoring the credential entry, no anonymous fallback; each turned the suite red)."
     },
     {
-      "id": "a-swallowed-backend-error-is-logged",
-      "adr": "ADR-0024 (per-operation extension, owner decision 2026-12-07, idea 07)",
-      "rule": "A Redis/Valkey cache operation that swallows a LIVE backend error to stay fail-open (get -> miss, set -> no-op, delete -> false, clear -> partial) FIRST logs a warning naming the operation, so a silently-degrading cache is visible in the logs. Fail-open itself is UNCHANGED: the operation never raises to the caller. A genuine miss - no backend error, the key is simply absent - logs nothing. Scoped to the Redis/Valkey backend: it is the canonical networked cache, swallows identically in all four frameworks, and has a deterministic real-error vehicle (a WRONGTYPE reply) that makes the rule mutation-provable without a flaky connection-drop. The same base-class helper (warnSwallowed / _warn_swallowed / warn_swallowed) is in place for Memcached, MongoDB and File to adopt in a tested follow-up; the memory backend has no backend to fail, and the database backend does not swallow per operation (its errors propagate). Note: PHP's Mongo cache backend does not fail-open per operation at all (it propagates, unlike Python/Ruby/Node which swallow) - a separate fail-open parity gap raised for the owner, not part of this rule.",
-      "why": "Owner-approved (idea 07): fail-open is already the behaviour; what was added is a warning for each swallowed error, so a silently-degrading cache no longer passes without a word. This is the per-operation twin of 'an-unreachable-backend-degrades-visibly' (ADR-0024, construction-time): the same principle - a cache that silently stops caching looks identical to a working one - applied to a backend that was live at construction and then errors mid-request. Matches the session layer's log-loud-and-degrade precedent.",
+      "id": "a-route-declared-cached-is-response-cached",
+      "adr": "ADR-0020 / ADR-0119 (3.13.171, fix on discovery)",
+      "rule": "A GET route declared cached - Python @cached(max_age=N) above or below the route decorator, and .cache() / .cache(ttl) on the route in all four (->cache() in PHP) - goes through the response cache with no middleware listed: the second request for the URL is served from the cache and the handler runs once. The declared TTL is the entry's lifetime (X-Cache-TTL); with none declared it is TINA4_CACHE_TTL (default 60). It is the same response cache with the same rules: a no-store response is never stored, an entry never outlives the response's own freshness (RFC 9111 s4.2.1), and a page carrying a form token bound to the CSRF cookie is never stored (ADR-0119). A route not declared cached is not cached. route_cache_declaration below holds the values the runners use.",
+      "why": "MEASURED 2026-12-11 on real servers at the v3 heads: Python's @cached(max_age=30) and .cache(), PHP's ->cache(), Ruby's .cache and Node's .cache() all set a flag that no dispatch path read, so the documented per-route cache did nothing in any framework (the handler ran on every request). Only the ResponseCache middleware cached.",
       "suites": {
-        "python": "tests/test_cache_swallowed_error_warning.py",
-        "php": "tests/CacheSwallowedErrorWarningTest.php",
-        "ruby": "spec/cache_swallowed_error_warning_spec.rb",
-        "nodejs": "test/cacheSwallowedErrorWarning.test.ts"
+        "python": "tests/test_route_cache_declaration.py",
+        "php": "tests/RouteCacheDeclarationTest.php",
+        "ruby": "spec/route_cache_declaration_spec.rb",
+        "nodejs": "test/routeCacheDeclaration.test.ts"
       },
       "cases": [
-        "a swallowed backend error is logged",
-        "a genuine miss logs nothing",
-        "a swallowed op never raises"
-      ],
-      "status": "PROVEN in all four 2026-12 on the lab (clean-LF WSL clones, real Redis, TINA4_REQUIRE_SERVICES=1, zero skips): python 3 passed, php OK 3 tests/7 assertions, ruby 3 examples/0 failures, nodejs 3 passed. REAL ERROR, no mocks: a second real client plants a list at the cache's own key, and the string GET then draws a genuine WRONGTYPE reply from the live server that the backend swallows to a miss - the warning names the op, and a clean miss stays quiet. The zero-dependency raw RESP transport (PHP/Ruby default) was taught to surface the '-' error reply it previously dropped to null, so the warning fires on both the driver and the raw path; Node's RESP client already returns the error reply as an Error object. Mutation-proved in all four: removing the warn turns ONLY 'a swallowed backend error is logged' red (php 1 failure, ruby 1 failure, node 2 passed/1 failed), while the fail-open and clean-miss cases stay green. Memcached, MongoDB and File are a tested follow-up (the base-class helper is in place); PHP's Mongo cache does not fail-open per operation at all (it propagates) - a separate fail-open parity gap raised for the owner."
+        "a route declared cached is served from the response cache",
+        "a route declared cached keeps its own ttl",
+        "a route declared cached without a ttl uses the default ttl",
+        "a route declared cached never stores a no store response",
+        "a route declared cached keeps a response no longer than its own max age",
+        "a route declared cached never stores a page with a cookie bound form token",
+        "a route not declared cached is not cached"
+      ]
+    },
+    {
+      "id": "x-cache-ttl-reports-the-entry-lifetime",
+      "adr": "ADR-0020 (owner decision 2026-12-17: Python's rule, four-way)",
+      "rule": "A response the response cache stores is sent X-Cache: MISS with X-Cache-TTL equal to the whole seconds it was stored for: the route's TTL cut to the response's own freshness lifetime (RFC 9111 s4.2.1). A response served from the cache is sent X-Cache: HIT with X-Cache-TTL equal to the seconds the entry has left, rounded to the nearest whole second and never below 0. A response the cache does not store carries neither header. route_cache_declaration.hit_wait_seconds is how long the runner waits between the MISS and the HIT.",
+      "why": "MEASURED 2026-12-11: the four disagreed. Python sent the stored lifetime on a MISS, the seconds left on a HIT, and nothing on an unstored response; Ruby sent the configured TTL on a MISS, also on responses it never stored; PHP and Node sent the configured TTL on both. A client reading X-Cache-TTL could not tell how long the copy it got would live.",
+      "suites": {
+        "python": "tests/test_route_cache_declaration.py",
+        "php": "tests/RouteCacheDeclarationTest.php",
+        "ruby": "spec/route_cache_declaration_spec.rb",
+        "nodejs": "test/routeCacheDeclaration.test.ts"
+      },
+      "cases": [
+        "a miss reports the lifetime the entry was stored with",
+        "a hit reports the seconds the entry has left",
+        "a response the cache does not store carries no x cache header"
+      ]
     }
-  ]
+  ],
+  "route_cache_declaration": {
+    "declared_ttl": 30,
+    "default_ttl": 60,
+    "response_max_age": 5,
+    "hit_wait_seconds": 2
+  }
 }

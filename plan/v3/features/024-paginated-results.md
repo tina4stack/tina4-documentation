@@ -83,6 +83,14 @@ The LIMIT/OFFSET pushdown is per-engine (feature 9-14); `to_paginate` only descr
 
 - PAGE-DEC-01 (proposed): clamp `page >= 1` in Python/Ruby/Node (PAGE-NEGATIVE-OFFSET) - the real bug (a PG
   500 / silent-wrong on SQLite) - and cap the max per-page size (PAGE-NO-MAX-LIMIT).
+- PAGE-DEC-01 completed (3.13.171; tina4-python#427, tina4-php#489, tina4-ruby#254, tina4-nodejs#297 and the PRs
+  that finish them). No new decision: the same clamp-not-refuse rule at the low end. On v3 a `?limit=0` was a cap
+  bypass, a full-table read past the 100-row cap (only Node on PostgreSQL gave an empty page instead), a direct
+  `?offset=-5` reached the driver in Python/PHP/Ruby, and `?offset=99999999999999999999` was a 500 in all four. Now
+  limit/per_page floor at 1, offset is clamped to [0, 9007199254740991] (2^53-1) on both paths, page is derived from
+  the clamped offset, and a non-numeric value falls back to its default (10, Python's; owner call 2026-12-17). Node
+  keeps three known gaps outside this change: a default page size of 100, no `?per_page=`, and an offset rounded down
+  to a page boundary.
 
 ## Proposed conformance fixture
 

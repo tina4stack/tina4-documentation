@@ -183,7 +183,7 @@ Use language-idiomatic casing for these concepts and no aliases:
 | Concept | Contract |
 | --- | --- |
 | `configure` | named options: `log_dir`, `log_file`, `level`, `format`, `output`, `rotate_size`, `rotate_keep`, `strict` |
-| event methods | `debug`, `info`, `warning`, `error`, `critical`; message plus optional native context map |
+| event methods | `debug`, `info`, `warning`, `error`, `critical`; message, optional native context map, and an optional reserved caller-depth override (`levels_back`, language-idiomatic casing) |
 | `is_enabled` | true when the supplied valid level passes the global threshold and at least one sink is active |
 | request context | `set_request_id`, `get_request_id`, `clear_request_id` |
 | `configuration` | defensive native map of the effective stable snapshot |
@@ -192,6 +192,51 @@ Use language-idiomatic casing for these concepts and no aliases:
 Event methods return the ordinary void value. Configuration and reset do not
 terminate the process. Remove `warn`, production/development polarity flags,
 individual configuration getters and writer-specific close aliases.
+
+**Caller-depth override (`levels_back`).** When caller capture is on, the stamp
+names the application function that logged, skipping the logger's own frames. A
+logging wrapper may pass a caller-depth override to skip itself and name its own
+caller instead: `levels_back` (Python/Ruby keyword, PHP named argument
+`levelsBack`, Node third positional `levelsBack`) skips that many extra
+application frames above the direct caller. Added for point 02 (owner-approved,
+recorded in `OWNER-DECISIONS.md` on 2026-12-17); additive and backward-compatible,
+so it supersedes no decision. Fixture invariant `logger-caller-depth`, cases
+LOG-K01 to LOG-K09.
+
+1. **Own frames by identity, never by name.** The logger recognises its own
+   frames by what they are, not what they are called: Python by module, PHP by
+   class (`Log::class`), Ruby by file (`log.rb`), Node by the event method that
+   was called (`Error.captureStackTrace` drops it and every frame inside it; a
+   file or line-span match cannot work there because `@tina4/core` ships as one
+   esbuild bundle). An application function or facade method called `info` or
+   `error` is an ordinary application frame: it is stamped when it logs
+   directly, and it counts as one frame when it passes `levels_back`.
+2. **Every application frame counts.** An anonymous frame (a lambda, closure,
+   block or anonymous function) counts toward the skip like any other. It is
+   refused only as the landing frame; there each language keeps its existing
+   `levels_back = 0` rule for anonymous callers (Python and PHP omit the
+   function, Ruby and Node move on to the next named frame).
+3. **Integer only.** `levels_back` is an integer. The default of `0` is the
+   original behaviour, unchanged. A negative value counts as `0`. A depth past
+   the top of the stack omits the function rather than raising, and depth is
+   not capped by the runtime (Node raises `Error.stackTraceLimit` for the one
+   capture). Any non-integer - a numeric string, a float, a boolean, null - is
+   an invalid public argument and raises the logger argument error naming
+   `levels_back` before anything is written (Decision 25). PHP declares the
+   parameter `mixed` and checks it, because its coercive `int` would accept
+   `'1'` and `1.5` and throw a bare `TypeError` for `'abc'`.
+4. **Reserved argument, not data.** A context field named `levels_back` is
+   logged as ordinary context and never moves the stamp.
+
+Runtime frames are counted as each language's own backtrace reports them: a
+native frame such as PHP's `array_map`, Ruby's `each` or Node's `Array.forEach`
+appears in some backtraces and not others, so a wrapper called through one may
+need a different `levels_back` per language. The fixture cases call wrappers
+directly.
+
+Ruby also takes context as keywords (`Log.warning("msg", error: "x")`), merged
+into the context hash with a keyword winning over the same key. Declaring
+`levels_back:` would otherwise have made every existing keyword call raise.
 
 #### 3. Constants, vocabulary and defaults
 
