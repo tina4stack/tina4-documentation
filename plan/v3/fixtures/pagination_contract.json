@@ -125,6 +125,101 @@
       "cases": [
         "oversized_per_page_is_capped"
       ]
+    },
+    {
+      "id": "negative-offset-clamps-to-zero",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-01",
+      "rule": "A direct ?offset=-5 on the AutoCrud limit/offset path is clamped to 0 before it reaches SQL: the list endpoint returns 200 with offset 0 (page 1) and the full row set, never a negative offset. This completes PAGE-DEC-01 (clamp, never refuse) at the low end of the limit/offset path.",
+      "why": "MEASURED (2026-12-13): PAGE-DEC-01 forced offset >= 0 only on the page/per_page path (page < 1 -> page 1). A direct ?offset=-5 still passed a negative offset to the driver in Python/PHP/Ruby - a hard 'OFFSET must not be negative' on PostgreSQL, a silent-wrong page on SQLite. Node already clamped it through its offset->page->max(1) derivation. PROVEN on real SQLite + real PostgreSQL, mutation-proven: drop the offset lower bound and the PostgreSQL case reproduces the driver error.",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb",
+        "nodejs": "test/paginationClampContract.test.ts"
+      },
+      "cases": [
+        "negative_offset_clamps_to_zero"
+      ]
+    },
+    {
+      "id": "zero-or-negative-limit-clamps-to-one",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-01",
+      "rule": "A ?limit=0 (or a negative ?limit=) in the AutoCrud list handler is clamped to 1 before it reaches SQL: the list endpoint returns 200 with limit 1 and a one-row page (total still the true count). The MAX_PER_PAGE cap is unchanged; this is its lower bound, completing PAGE-DEC-01.",
+      "why": "MEASURED on v3 (2026-12-17): PAGE-DEC-01 capped only the upper bound, so ?limit=0 was a cap bypass - a full-table read past the 100-row cap. Only Node on PostgreSQL gave an empty page instead. PROVEN on real SQLite + real PostgreSQL, mutation-proven: drop the limit floor and the envelope reports limit 0 again.",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb",
+        "nodejs": "test/paginationClampContract.test.ts"
+      },
+      "cases": [
+        "zero_or_negative_limit_clamps_to_one"
+      ]
+    },
+    {
+      "id": "per-page-zero-on-page-path-clamps-to-one",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-01",
+      "rule": "On the page path, ?page=2&per_page=0 (or a negative per_page) clamps per_page to 1 before the offset is derived: page 2 of a one-row page, offset 1, the second row. Python, PHP and Ruby read ?per_page=. Node reads ?limit= only (the known gap in IMPLEMENTATION-3.13.99.md), so it has no per_page to clamp and no case here.",
+      "why": "The page path has its own floor, separate from the limit/offset path's, and nothing tested it: removing the Python floor left the suite green (review of tina4-python#427). A per_page of 0 reached SQL as LIMIT 0 and a negative one derived a negative offset. PROVEN on real SQLite + real PostgreSQL, mutation-proven: drop the page-path floor and the case goes red (Python raises ZeroDivisionError deriving the page).",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb"
+      },
+      "cases": [
+        "per_page_zero_on_page_path_clamps_to_one"
+      ]
+    },
+    {
+      "id": "offset-with-zero-limit-is-not-an-error",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-01",
+      "rule": "?offset=7&limit=0 is a one-row page at offset 7 (page 8), never an error: the zero limit is floored to 1 before anything divides by it.",
+      "why": "Python derives page = offset // limit + 1 and Node converts an offset to a page by dividing by the limit, so an unfloored zero limit is a ZeroDivisionError (Python) or a NaN page (Node). Node's guard had no test (review of tina4-nodejs#297). PROVEN on real SQLite + real PostgreSQL with ten rows (the row at offset 7 is w7), mutation-proven in all four.",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb",
+        "nodejs": "test/paginationClampContract.test.ts"
+      },
+      "cases": [
+        "offset_with_zero_limit_is_not_an_error"
+      ]
+    },
+    {
+      "id": "non-numeric-limit-falls-back-to-default",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-01",
+      "rule": "A non-numeric ?limit= (?limit=abc) falls back to the default page size - never a one-row page and never a 500. The default is 10 in Python/PHP/Ruby; Node keeps its own default of 100 (a known gap). Node applies the same fallback to a non-numeric ?offset= and ?page=.",
+      "why": "MEASURED (2026-12-17): PHP's (int) 'abc' and Ruby's 'abc'.to_i are 0, which the new floor turned into a one-row page; Node's parseInt gives NaN and Math.max(1, NaN) is NaN, so ?limit=abc and ?offset=abc were a 500 on both engines. Python already fell back to 10 and is the reference (owner decision 2026-12-17). PROVEN on real SQLite + real PostgreSQL, mutation-proven in all four.",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb",
+        "nodejs": "test/paginationClampContract.test.ts"
+      },
+      "cases": [
+        "non_numeric_limit_falls_back_to_default"
+      ]
+    },
+    {
+      "id": "huge-offset-clamps",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-01",
+      "rule": "An offset past 9007199254740991 (2^53-1), sent as ?offset= or derived from a huge ?page=, is clamped to 9007199254740991 before it reaches SQL: 200, an empty page, the true total, and page = floor(offset / limit) + 1 worked out from the clamped offset. 2^53-1 is the largest integer every runtime in the family holds exactly (JavaScript's Number included) and fits PostgreSQL's bigint.",
+      "why": "MEASURED on v3 (2026-12-17): ?offset=99999999999999999999 was a 500 in all four, on SQLite and on PostgreSQL ('bigint out of range'; Python's sqlite3 raises OverflowError binding it). Owner decision 2026-12-17: clamp it, with the same ceiling in all four. PROVEN on real SQLite + real PostgreSQL, mutation-proven: drop the ceiling and both engines answer 500 again.",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb",
+        "nodejs": "test/paginationClampContract.test.ts"
+      },
+      "cases": [
+        "huge_offset_clamps"
+      ]
     }
   ]
 }
