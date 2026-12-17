@@ -209,7 +209,7 @@
       "id": "huge-offset-clamps",
       "adr": "ADR-0043",
       "decision": "PAGE-DEC-01",
-      "rule": "An offset past 9007199254740991 (2^53-1), sent as ?offset= or derived from a huge ?page=, is clamped to 9007199254740991 before it reaches SQL: 200, an empty page, the true total, and page = floor(offset / limit) + 1 worked out from the clamped offset. 2^53-1 is the largest integer every runtime in the family holds exactly (JavaScript's Number included) and fits PostgreSQL's bigint.",
+      "rule": "An offset past 9007199254740991 (2^53-1), sent as ?offset= or derived from a huge ?page=, is clamped to 9007199254740991 before it reaches SQL: 200, an empty page, the true total, and page = floor(offset / limit) + 1 worked out from the clamped offset (and itself capped at 2^53-1: see huge-offset-with-limit-one-reports-a-representable-page). 2^53-1 is the largest integer every runtime in the family holds exactly (JavaScript's Number included) and fits PostgreSQL's bigint.",
       "why": "MEASURED on v3 (2026-12-17): ?offset=99999999999999999999 was a 500 in all four, on SQLite and on PostgreSQL ('bigint out of range'; Python's sqlite3 raises OverflowError binding it). Owner decision 2026-12-17: clamp it, with the same ceiling in all four. PROVEN on real SQLite + real PostgreSQL, mutation-proven: drop the ceiling and both engines answer 500 again.",
       "suites": {
         "python": "tests/test_pagination_clamp_contract.py",
@@ -219,6 +219,23 @@
       },
       "cases": [
         "huge_offset_clamps"
+      ]
+    },
+    {
+      "id": "huge-offset-with-limit-one-reports-a-representable-page",
+      "adr": "ADR-0043",
+      "decision": "PAGE-DEC-01",
+      "rule": "The reported page never exceeds 9007199254740991 (2^53-1). ?offset=99999999999999999999&limit=1 (or a huge ?page= with limit=1) answers 200 with offset 9007199254740991, limit 1, page 9007199254740991, an empty page and the true total. Both envelope producers cap the page the same way for a direct caller: DatabaseResult to_paginate()/toPaginate() and ModelCollection to_paginate()/toPaginate() (and, in Node, the page buildQuery() returns).",
+      "why": "MEASURED 2026-12-17, after huge-offset-clamps shipped: with the offset at 2^53-1 and a one-row page, floor(offset / limit) + 1 is 2^53, which every framework's strict JSON encoder refuses (an integer outside +/-(2^53-1)), so that one request shape was still a 500 in all four; limit 2 and up were fine. Owner decision 2026-12-17 under PAGE-DEC-01 (clamp, never refuse): cap the page at 2^53-1 too and keep the offset ceiling. PROVEN on real SQLite + real PostgreSQL, red first, mutation-proven in all four: drop the cap in any producer and its case goes red (the AutoCrud case with the encoder's own '$.page' refusal).",
+      "suites": {
+        "python": "tests/test_pagination_clamp_contract.py",
+        "php": "tests/PaginationClampContractTest.php",
+        "ruby": "spec/pagination_clamp_contract_spec.rb",
+        "nodejs": "test/paginationClampContract.test.ts"
+      },
+      "cases": [
+        "huge_offset_with_limit_one_reports_a_representable_page",
+        "to_paginate_caps_a_huge_page"
       ]
     }
   ]

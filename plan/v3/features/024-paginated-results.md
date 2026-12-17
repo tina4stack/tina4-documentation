@@ -91,6 +91,9 @@ The LIMIT/OFFSET pushdown is per-engine (feature 9-14); `to_paginate` only descr
   the clamped offset, and a non-numeric value falls back to its default (10, Python's; owner call 2026-12-17). Node
   keeps three known gaps outside this change: a default page size of 100, no `?per_page=`, and an offset rounded down
   to a page boundary.
+- PAGE-DEC-01 follow-up (owner call 2026-12-17): the reported page is capped at 9007199254740991 as well. With the
+  offset at that ceiling and `?limit=1`, the page worked out to 2^53, which every strict JSON encoder refuses, so
+  that one request was still a 500. Both envelope producers (`DatabaseResult` and `ModelCollection`) cap it.
 
 ## Proposed conformance fixture
 
