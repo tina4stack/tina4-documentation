@@ -270,6 +270,20 @@ The global limiter counts every request once, before route matching and the auth
 
 The client address comes from forwarding headers only when the peer is listed in `TINA4_TRUSTED_PROXIES`.
 
+### Health and Readiness
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TINA4_HEALTH_PATH` | `/__health` | The liveness path. `/health` is always served as well. |
+| `TINA4_READINESS_PATH` | `/__ready` | The readiness path. `/ready` is always served as well. |
+| `TINA4_READINESS_TIMEOUT` | `5` | Seconds the readiness checks get, all of them together. A number above zero. |
+
+Liveness answers one question: can this process serve at all? It's always `200` while the process runs, so point Kubernetes `livenessProbe` and `startupProbe` at `/health`. Readiness answers a different one: can this instance take traffic right now? It runs every readiness check against one deadline and answers `503` if any of them failed, so point `readinessProbe` at `/ready`. Liveness restarts a pod; readiness only stops sending it requests.
+
+Both are answered before CORS, rate limiting, sessions, your middleware and your routes, so nothing in the app can turn a probe into a `503`. Both send `Cache-Control: no-store`. A path must be a plain absolute path such as `/healthz`: a trailing slash, a parameter, a query or a space stops the start with a message naming the variable, and so does a route of your own on one of these paths.
+
+An opened database registers a `database` check, and a shared rate-limit provider (`TINA4_RATE_LIMIT_URL` other than `memory://`) registers `rate_limit`. Register your own with `Readiness.register("payments", check)`, and unregister `database` if your app can serve without it. A check passes only when it returns `true`. From the moment a graceful shutdown starts, readiness answers `503` while the requests already running finish.
+
 ### Sessions
 
 | Variable | Default | Description |

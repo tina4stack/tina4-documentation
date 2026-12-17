@@ -1,23 +1,29 @@
 {
   "_comment": [
-    "The health contract: ONE answer key, four frameworks.",
+    "The health and readiness contract: ONE answer key, four frameworks.",
     "",
-    "Feature 8. Health is consumed by something EXTERNAL - a Kubernetes httpGet",
-    "probe, a load balancer, an uptime monitor - so the path, the JSON key set",
-    "and the status code ARE the feature. Everything below was decided in",
-    "ADR-0016, with the body's version key amended by ADR-0078, and is covered",
-    "by a real, no-mock test in the named suite.",
+    "Feature 38. Health is consumed by something EXTERNAL - a Kubernetes httpGet",
+    "probe, a load balancer, a Docker HEALTHCHECK - so the paths, the JSON key",
+    "sets, the headers and the status codes ARE the feature.",
+    "",
+    "Version 3 implements ADR-0046 (accepted 2026-12-08), which supersedes the",
+    "system-route, uptime, readiness-body, path-validation and response-header",
+    "clauses of ADR-0016. The body key set is still ADR-0078's.",
     "",
     "Kubernetes reads the STATUS CODE and never the body: HTTPGetAction has no",
-    "body-matching field, and success is 200 <= code < 400. That is why the key",
-    "set is small and why a failure must be non-2xx rather than a flag in JSON.",
+    "body-matching field, and success is 200 <= code < 400. That is why a failure",
+    "is non-2xx rather than a flag in JSON.",
     "",
-    "scripts/audit-health-contract.py checks that every named suite exists and",
-    "carries every named case, so this file cannot rot into a wish."
+    "The data sections below (paths, path_validation, transport, readiness) are",
+    "CONSUMED by each framework's contract runner: every runner loads a",
+    "byte-identical copy of this file and iterates the same values. The",
+    "invariants name the suite and cases that prove each rule; the checker",
+    "(scripts/audit-contract-fixtures.py) fails if a named case vanishes."
   ],
-  "version": 2,
+  "version": 3,
   "decided": "2026-07-31",
-  "amended": "2026-11-30",
+  "amended": "2026-12-17",
+  "adr": "ADR-0046",
   "body": {
     "keys": [
       "status",
@@ -30,10 +36,10 @@
       "framework",
       "version"
     ],
-    "note": "Outside debug EXACTLY the three production keys, in all four frameworks. In debug (each framework's existing dev-mode check: TINA4_DEBUG truthy, plus PHP's App development flag) the body adds version, the exact release version. No other key in either mode. ADR-0078 superseded the ADR-0016 four-key set.",
+    "note": "Outside debug EXACTLY the three production keys, in all four frameworks. In debug (each framework's existing dev-mode check) the body adds version, the exact release version. No other key in either mode (ADR-0078). Both the primary path and the alias answer the same body.",
     "status": "ok",
-    "uptime": "seconds, float, 2 decimal places",
-    "version": "debug only: the framework's resolved release version (App::$VERSION, tina4_python.__version__, Tina4::VERSION, TINA4_VERSION)",
+    "uptime": "seconds as a JSON number, non-negative, rounded to 2 decimal places, from a MONOTONIC clock captured once per server instance",
+    "version": "debug only: the framework's resolved release version",
     "framework": {
       "python": "tina4-python",
       "php": "tina4-php",
@@ -41,10 +47,174 @@
       "nodejs": "tina4-nodejs"
     }
   },
+  "readiness_body": {
+    "keys": [
+      "status",
+      "uptime",
+      "framework",
+      "checks"
+    ],
+    "debug_keys": [
+      "status",
+      "uptime",
+      "framework",
+      "checks",
+      "version"
+    ],
+    "status_values": [
+      "ok",
+      "error"
+    ],
+    "check_keys": [
+      "status",
+      "latency_ms"
+    ],
+    "check_status_values": [
+      "ok",
+      "error"
+    ],
+    "note": "status is ok only when every registered check passed; HTTP 200 then, otherwise 503. checks is an object whose keys are the check names in ascending byte order; each value carries exactly status and latency_ms (a non-negative integer). No exception text, host, credential, query or stack trace is ever exposed. An empty registry is ready: 200 with checks {}. A draining instance answers 503 with checks {} (readiness.draining)."
+  },
   "paths": {
     "default": "/__health",
     "always_registered": "/health",
-    "env": "TINA4_HEALTH_PATH"
+    "env": "TINA4_HEALTH_PATH",
+    "readiness_default": "/__ready",
+    "readiness_always_registered": "/ready",
+    "readiness_env": "TINA4_READINESS_PATH",
+    "note": "An unset or EMPTY variable selects the default. A set variable replaces the default primary path; the alias is never removed. The value is resolved after dotenv (OS wins over .env) and fixed for the server instance."
+  },
+  "path_validation": {
+    "rule": "A configured system path is absolute, starts with exactly one '/', and is one or more '/'-separated segments of [A-Za-z0-9._~-], none of them '.' or '..'. No trimming, no leading-slash insertion, no repair: anything else fails startup with a message naming the variable.",
+    "segment_pattern": "^[A-Za-z0-9._~-]+$",
+    "valid": [
+      "/__health",
+      "/healthz",
+      "/ops/live",
+      "/k8s/v1.2/ready-check",
+      "/a_b~c"
+    ],
+    "invalid": [
+      "health",
+      "//health",
+      "/",
+      "/health/",
+      "/{id}",
+      "/:id",
+      "/he alth",
+      " /health",
+      "/health ",
+      "/*",
+      "/health?x=1",
+      "/health#top",
+      "/a\\b",
+      "/a/../b",
+      "/./a",
+      "/a%20b",
+      "/a\tb"
+    ],
+    "collisions": [
+      {
+        "TINA4_HEALTH_PATH": "/ready"
+      },
+      {
+        "TINA4_HEALTH_PATH": "/__ready"
+      },
+      {
+        "TINA4_READINESS_PATH": "/health"
+      },
+      {
+        "TINA4_READINESS_PATH": "/__health"
+      },
+      {
+        "TINA4_HEALTH_PATH": "/probe",
+        "TINA4_READINESS_PATH": "/probe"
+      }
+    ],
+    "allowed_overlaps": [
+      {
+        "TINA4_HEALTH_PATH": "/health"
+      },
+      {
+        "TINA4_READINESS_PATH": "/ready"
+      }
+    ]
+  },
+  "system_route_tier": {
+    "rule": "The health and readiness paths (primary and alias) are SYSTEM routes. They are answered before CORS, rate limiting, session loading, every application middleware (global, group, route; before and after), the auth gate and application route matching. Only framework transport may touch them: the request id, the security headers and the request log, none of which can change the status.",
+    "consumers": "Rate limiting (ADR-0049) and CORS (ADR-0048) consume this tier: a system path is never counted, refused or given CORS headers. Each framework exposes one predicate (is_system_path or its idiom) that those features call.",
+    "conflict": "An application route on an EXACT reserved path, with any method, fails startup naming the path. A parameterised route ('/{slug}') or a catch-all is allowed and never shadows a system route."
+  },
+  "transport": {
+    "success_methods": [
+      "GET",
+      "HEAD"
+    ],
+    "options": {
+      "status": 204,
+      "allow": "GET, HEAD, OPTIONS"
+    },
+    "refused_methods": [
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE"
+    ],
+    "refused_status": 405,
+    "required_headers": {
+      "Cache-Control": "no-store"
+    },
+    "content_type": "application/json",
+    "forbidden_headers": [
+      "ETag",
+      "Last-Modified"
+    ],
+    "note": "HEAD carries the GET status and headers and no body. A refused method gets 405 with the Allow header and never falls through to an application route."
+  },
+  "readiness": {
+    "timeout_env": "TINA4_READINESS_TIMEOUT",
+    "timeout_default_seconds": 5,
+    "timeout_valid": [
+      "5",
+      "0.5",
+      "2"
+    ],
+    "timeout_invalid": [
+      "0",
+      "-1",
+      "abc",
+      "NaN",
+      "inf"
+    ],
+    "name_pattern": "^[a-z][a-z0-9_-]*$",
+    "valid_names": [
+      "database",
+      "cache",
+      "my_check",
+      "svc-2"
+    ],
+    "invalid_names": [
+      "",
+      "Database",
+      "1db",
+      "-x",
+      "db check",
+      "db.check",
+      "x/y"
+    ],
+    "passing_result": "exactly boolean true. false, a raise/throw, or any other value (null, a string, a map) is an error; the last is a malformed result",
+    "registry": {
+      "register": "register(name, check) - a duplicate name raises; it never silently replaces",
+      "unregister": "unregister(name) - removes an application OR framework check; a framework check removed this way is not re-registered (that is how an app downgrades an optional dependency)",
+      "list": "list() - [{name, owner}] sorted by name; owner is 'framework' or 'application'",
+      "clear_application_checks": "removes application checks only"
+    },
+    "execution": "All checks start together and share ONE deadline of TINA4_READINESS_TIMEOUT seconds. Work still running at the deadline is reported as error with its latency. Consecutive requests share no result cache. PHP has no concurrency primitive, so it runs checks in name order against the same single deadline and a check that starts after the deadline is reported as error without running.",
+    "framework_checks": {
+      "database": "registered when a database connection is configured and opened by the application or the framework; probes every open connection with the engine's cheapest non-mutating statement (SELECT 1; Firebird SELECT 1 FROM RDB$DATABASE; MongoDB ping), bounded by the readiness deadline",
+      "rate_limit": "registered when rate limiting is on with a SHARED provider (TINA4_RATE_LIMIT_URL not memory://, ADR-0049); reads the limiter's degraded flag only - no network call - so it is error while the provider is unreachable and ok once it answers again"
+    },
+    "draining": "From the moment a graceful shutdown begins (ADR-0047: shutting_down / shuttingDown / shutting_down? / isShuttingDown) readiness answers 503 with status error and checks {} - the checks are not run - while liveness stays 200 and in-flight requests drain. The listener stops accepting at the same moment, so a probe sees either this 503 on an open keep-alive connection or a refused connection; both withdraw traffic."
   },
   "invariants": [
     {
@@ -99,7 +269,7 @@
     {
       "id": "registration-cannot-be-suppressed",
       "adr": "ADR-0016",
-      "rule": "Registering the health routes is unconditional. It is idempotent because Router.add replaces a repeated (method, path) in place, not because anything asks the router whether health is already there.",
+      "rule": "Registering the health routes is unconditional and idempotent. Under ADR-0046 they are system routes outside the application route table, so a catch-all, a repeated registration and a cleared route table can neither suppress nor duplicate them.",
       "why": "Ruby guarded with find_route('/health', 'GET') while the signature is find_route(METHOD, PATH). The swapped arguments usually matched nothing, but an ANY route matches any path, so an ordinary catch-all made the guard fire and health was never registered: a probe received the application's catch-all response instead. Asking the router 'does something answer here' can never distinguish 'health is registered' from 'something else matches'.",
       "suites": {
         "ruby": "spec/health_registration_spec.rb"
@@ -123,22 +293,238 @@
         "uptime is reported as seconds under the uptime key",
         "the framework is named tina4 python"
       ]
+    },
+    {
+      "id": "system-route-tier",
+      "adr": "ADR-0046",
+      "rule": "Health and readiness are answered before application middleware, rate limiting, CORS, sessions and route matching. An exact application route on a reserved path fails startup; a parameterised catch-all never shadows one.",
+      "why": "H8-01/H8-02: a dependency-style global middleware turned liveness into a 503 in all four ports, an exact app route replaced /health in three, and Node served a CMS catch-all body on /health. A probe must never see application code.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "a blocking global middleware does not run on health or ready",
+        "an exact application route on a reserved path fails startup",
+        "a parameterised catch-all does not shadow health"
+      ]
+    },
+    {
+      "id": "strict-path-validation",
+      "adr": "ADR-0046",
+      "rule": "TINA4_HEALTH_PATH and TINA4_READINESS_PATH are validated literally against path_validation; invalid or colliding values fail startup, valid ones are served, and a .env value is honoured.",
+      "why": "H8-06/H8-07: Node trimmed and inserted '/', PHP/Ruby inserted '/', Python accepted the raw value, and Python resolved the path before .env was loaded.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "every invalid path in the fixture is refused",
+        "every valid path in the fixture is accepted",
+        "a colliding readiness path is refused",
+        "an invalid health path fails startup",
+        "a dotenv health path is honoured"
+      ]
+    },
+    {
+      "id": "transport-headers-and-methods",
+      "adr": "ADR-0046",
+      "rule": "GET and HEAD send Cache-Control: no-store and no ETag or Last-Modified; HEAD has no body; OPTIONS answers 204 with Allow; other methods answer 405 with Allow.",
+      "why": "H8-05: only PHP sent no-store and Python attached a content-hash ETag to the dynamic body, so a cache or a conditional GET could replay an old healthy answer.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "get and head carry no store and no validators",
+        "head has no body",
+        "options answers 204 with allow",
+        "other methods answer 405 with allow"
+      ]
+    },
+    {
+      "id": "monotonic-uptime",
+      "adr": "ADR-0046",
+      "rule": "Uptime is measured on a monotonic clock from one start point per server instance; it never decreases and registering routes does not reset it.",
+      "why": "H8-04: Python, PHP and Node used the wall clock, which jumps with NTP or an operator; Node also reset the start whenever health routes were created.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "uptime never decreases across requests",
+        "registering routes does not reset uptime"
+      ]
+    },
+    {
+      "id": "readiness-endpoint",
+      "adr": "ADR-0046",
+      "rule": "/__ready (TINA4_READINESS_PATH) and /ready answer the readiness body: 200 when every check passed or none exist, 503 when any failed, threw, returned a malformed result or timed out. Liveness is unaffected.",
+      "why": "H8-03: readiness was absent, so manifests pointed readiness at liveness and a dependency outage could only be signalled by restarting the pod.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "no checks is ready with an empty checks object",
+        "a passing check is ready",
+        "a failing check is not ready",
+        "a throwing check is not ready",
+        "a malformed result is not ready",
+        "the readiness body is exact sorted and redacted",
+        "a failed readiness leaves liveness at 200",
+        "the custom readiness path and ready alias both answer"
+      ]
+    },
+    {
+      "id": "readiness-registry",
+      "adr": "ADR-0046",
+      "rule": "Check names match readiness.name_pattern; a duplicate or invalid name raises; unregister downgrades a check (framework checks included); clearing application checks keeps framework checks.",
+      "why": "A silently replaced check hides a dependency; an unregistrable framework check makes an optional cache take the whole fleet out of rotation.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "a duplicate name fails registration",
+        "an invalid name fails registration",
+        "unregister downgrades a check",
+        "clearing application checks keeps framework checks"
+      ]
+    },
+    {
+      "id": "readiness-deadline",
+      "adr": "ADR-0046",
+      "rule": "One TINA4_READINESS_TIMEOUT deadline bounds the whole readiness request; a check that hangs on a real unresponsive endpoint is reported as error at the deadline; an invalid timeout fails startup.",
+      "why": "A readiness request that hangs is a probe timeout: the orchestrator learns nothing and, in a single-process runtime, liveness queues behind it.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "a hanging check is bounded by the readiness timeout",
+        "an invalid readiness timeout fails startup"
+      ]
+    },
+    {
+      "id": "readiness-concurrency",
+      "adr": "ADR-0046",
+      "rule": "Checks start together: two slow checks finish within one timeout window, not their summed duration.",
+      "why": "Serial checks make the readiness latency the SUM of every dependency's latency, which turns several slow-but-healthy dependencies into a probe timeout.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "two slow checks run concurrently"
+      ],
+      "applies_to_note": "PHP has no in-process concurrency primitive in its runtime; it runs checks in name order against the same single deadline (readiness.execution)."
+    },
+    {
+      "id": "readiness-database",
+      "adr": "ADR-0046",
+      "rule": "A configured, opened database auto-registers the framework 'database' check; a reachable real database is ready and an unreachable one is not, within the deadline.",
+      "why": "ADR-0046 decision D: a dependency is required when it is ACTIVATED, so a configured database gates readiness by default.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "an open database registers a database check",
+        "a reachable database is ready",
+        "an unreachable database is not ready"
+      ]
+    },
+    {
+      "id": "readiness-during-shutdown",
+      "adr": "ADR-0046, ADR-0047",
+      "rule": "From the moment a graceful shutdown begins (ADR-0047: shutting_down / shuttingDown / shutting_down? / isShuttingDown) readiness answers 503 with status error and checks {} - the checks are not run - while liveness stays 200 and in-flight requests drain. The listener stops accepting at the same moment, so a probe sees either this 503 on an open keep-alive connection or a refused connection; both withdraw traffic.",
+      "why": "Readiness exists to withdraw traffic without a restart. A draining instance that still reports ready keeps receiving requests it is about to refuse.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "readiness is not ready while shutdown drains"
+      ]
+    },
+    {
+      "id": "readiness-rate-limit",
+      "adr": "ADR-0046, ADR-0049",
+      "rule": "A shared rate-limit provider is an activated dependency: the framework rate_limit check is error while the limiter reports degraded, read from the flag without a network call.",
+      "why": "ADR-0046 decision D: a configured dependency gates readiness. A degraded limiter fails open, so the instance serves unthrottled until it is withdrawn.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "a degraded rate limit provider is not ready"
+      ]
+    },
+    {
+      "id": "dockerfile-healthcheck",
+      "adr": "ADR-0046",
+      "rule": "Every Dockerfile a framework repo ships (its base image, its example and its scaffold templates) and every Dockerfile the tina4 CLI generates carries exactly one HEALTHCHECK on /health, using the runtime the image already has (no curl or wget), with a client timeout below the Docker timeout, exiting 1 on any non-2xx or connection failure.",
+      "why": "H8-09: no Dockerfile, repo or generated, had a HEALTHCHECK. A HEALTHCHECK that shells out to curl in an image without curl fails every probe, so each image is built and watched to reach healthy before this is claimed.",
+      "suites": {
+        "python": "tests/test_health_contract.py",
+        "php": "tests/HealthContractTest.php",
+        "ruby": "spec/health_contract_spec.rb",
+        "nodejs": "test/healthContract.test.ts"
+      },
+      "cases": [
+        "every shipped dockerfile has one healthcheck on health"
+      ]
     }
   ],
   "specified_not_built": [
     {
-      "id": "readiness-endpoint",
-      "adr": "ADR-0016",
-      "rule": "A readiness endpoint, separate from liveness, probes the dependencies an app has actually configured and returns 503 when one is down. Readiness withdraws traffic and never restarts.",
-      "why": "Liveness restarts; readiness withdraws. A dependency check on liveness turns one database outage into a fleet-wide restart loop that cannot fix the database. No framework probes any dependency today, so this is a new feature rather than a fix.",
-      "status": "scheduled separately"
+      "id": "readiness-cache-session-queue",
+      "adr": "ADR-0046",
+      "rule": "Activated cache, session-store and queue adapters register framework readiness checks under their canonical names (cache, session, queue), each a non-mutating native probe bounded by the deadline.",
+      "why": "Decision D covers every activated dependency. The database check landed first because it is the one dependency nearly every app configures.",
+      "status": "not built in 3.13.171 - the registry accepts them today as application checks"
     },
     {
-      "id": "dockerfile-healthcheck",
-      "adr": "ADR-0016",
-      "rule": "Every Dockerfile, repo and generated, carries a HEALTHCHECK pointing at the liveness path.",
-      "why": "Not one of the four repo Dockerfiles, and none of the generated ones, has a HEALTHCHECK today. Whoever adds it must BUILD each image and watch the container reach healthy: several images are Alpine or distroless, and a HEALTHCHECK calling curl in an image without curl fails every probe. Note for the docs: plain `docker run` does not restart a container on healthcheck failure; only Swarm and Kubernetes act on it.",
-      "status": "not built - could not be verified on the audit machine (no Docker daemon)"
+      "id": "swagger-system-tag",
+      "adr": "ADR-0046",
+      "rule": "The system endpoints are described under a System tag in the OpenAPI document, with their 503 and no security requirement.",
+      "why": "Feature 38 Swagger contract.",
+      "status": "not built in 3.13.171"
+    },
+    {
+      "id": "generated-kubernetes-probes",
+      "adr": "ADR-0046",
+      "rule": "Generated Kubernetes manifests use startupProbe and livenessProbe on /health and readinessProbe on /ready.",
+      "why": "Readiness must never point at liveness.",
+      "status": "no Tina4 tool generates Kubernetes manifests today; the deployment docs carry the probe snippet"
     }
-  ]
+  ],
+  "docker": {
+    "healthcheck": "HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD <runtime-native GET of http://127.0.0.1:$PORT/health; exit 0 only on a 2xx>",
+    "target_path": "/health",
+    "rule": "Every Dockerfile a framework repo ships (its base image, its example and its scaffold templates) and every Dockerfile the tina4 CLI generates carries exactly one HEALTHCHECK on /health, using the runtime the image already has (no curl or wget), with a client timeout below the Docker timeout, exiting 1 on any non-2xx or connection failure.",
+    "note": "Plain docker run does not restart an unhealthy container; Swarm and Kubernetes act on health, and Kubernetes ignores HEALTHCHECK in favour of its own probes."
+  }
 }
