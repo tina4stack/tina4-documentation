@@ -71,10 +71,8 @@ Register class-based middleware globally with `Middleware::use()`:
 ```php
 <?php
 use Tina4\Middleware;
-use Tina4\Middleware\CorsMiddleware;
 use Tina4\Middleware\RequestLogger;
 
-Middleware::use(CorsMiddleware::class);
 Middleware::use(RequestLogger::class);
 ```
 
@@ -86,26 +84,20 @@ Global middleware runs on every request, in the order registered.
 
 CORS controls which domains can call your API. When React at `http://localhost:3000` calls your Tina4 API at `http://localhost:7145`, the browser sends a preflight `OPTIONS` request first. Wrong headers: the browser blocks everything.
 
-Tina4 provides `CorsMiddleware`. Configure in `.env`:
+Tina4 provides `CorsMiddleware`, and `App::start()` registers it for every app, so there is nothing to attach. Configure it in `.env`:
 
 ```bash
 TINA4_CORS_ORIGINS=http://localhost:3000,https://myapp.com
 TINA4_CORS_METHODS=GET,POST,PUT,PATCH,DELETE,OPTIONS
 TINA4_CORS_HEADERS=Content-Type,Authorization,X-API-Key
+TINA4_CORS_EXPOSE_HEADERS=X-Request-ID
+TINA4_CORS_CREDENTIALS=false
 TINA4_CORS_MAX_AGE=86400
 ```
 
-Register it globally:
+Tina4 reads all six settings once, when the app starts, after `.env` is loaded, and every request uses that one policy. A value that cannot work stops the app at startup with `CorsConfigError` naming the setting: an origin with a path, query, userinfo or wildcard host, `*` beside other origins, an empty list entry (`a,,b`), a method or header name that isn't a token, `*` in `TINA4_CORS_EXPOSE_HEADERS`, a credentials value that isn't a boolean, or a max-age that isn't a whole number of seconds. Configured origins are compared lower-cased with the default port dropped, so `https://App.Example:443/` matches the browser's `https://app.example`. An allowed response carries `Access-Control-Expose-Headers` (`TINA4_CORS_EXPOSE_HEADERS`, default `X-Request-ID`) so browser code can read the request id; a preflight and a refusal carry none.
 
-```php
-<?php
-use Tina4\Middleware;
-use Tina4\Middleware\CorsMiddleware;
-
-Middleware::use(CorsMiddleware::class);
-```
-
-The `beforeCors` method sets CORS response headers on every request. For `OPTIONS` preflight requests, it sets a 204 status which short-circuits the handler.
+An app that still calls `Middleware::use(CorsMiddleware::class)` keeps working: the registration is idempotent. The `beforeCors` method sets CORS response headers on every request. For `OPTIONS` preflight requests, it sets a 204 status which short-circuits the handler.
 
 Test the preflight:
 
@@ -136,11 +128,7 @@ During development:
 TINA4_CORS_ORIGINS=*
 ```
 
-The default. Do not use `*` in production. Specify your domains.
-
-### CORS Without Middleware
-
-Set `TINA4_CORS_ORIGINS` in `.env` and Tina4 applies CORS headers globally. The middleware approach gives finer control -- CORS on specific groups, none on internal routes.
+Not the default: with `TINA4_CORS_ORIGINS` unset, every cross-origin request is denied. Do not use `*` in production, and never with `TINA4_CORS_CREDENTIALS=true` (the app won't start). Specify your domains.
 
 ---
 
@@ -1043,9 +1031,9 @@ Router::group("/api/partner", function () {
 
 **Problem:** Browser `OPTIONS` request gets 404. `GET` and `POST` work with curl.
 
-**Cause:** No `CorsMiddleware` registered. `OPTIONS` is not handled.
+**Cause:** The request is not a real preflight. Tina4 registers `CorsMiddleware` for every app and answers an `OPTIONS` that carries `Origin` with 204; a bare `OPTIONS` goes to the router, which answers 404 for a path it doesn't know.
 
-**Fix:** Register `Middleware::use(CorsMiddleware::class)`. It handles `OPTIONS` and returns correct CORS headers. Or set `TINA4_CORS_ORIGINS` in `.env` for global handling.
+**Fix:** Check the path exists for some method, and that the browser sends `Origin`. Set `TINA4_CORS_ORIGINS` in `.env` so the preflight is granted.
 
 ### 5. Rate Limiter and Preflight Requests
 
@@ -1622,16 +1610,16 @@ Router::post("/api/login", function (Request $request, Response $response) {
 
 When your frontend runs on a different origin than your API (common in development), CORS controls whether the browser sends cookies and auth headers.
 
-Tina4 handles CORS automatically. The relevant security settings:
+Tina4 reads the CORS settings once, when the app starts. Credentials are off by default; turning them on needs the exact origins:
 
 ```bash
-TINA4_CORS_ORIGINS=*
+TINA4_CORS_ORIGINS=http://localhost:3000
 TINA4_CORS_CREDENTIALS=true
 ```
 
 Two rules to remember:
 
-1. **`TINA4_CORS_ORIGINS=*` with `TINA4_CORS_CREDENTIALS=true`** is invalid per the CORS spec. Tina4 handles this: when origin is `*`, the credentials header is not sent. But in production, list your actual origins.
+1. **`TINA4_CORS_ORIGINS=*` with `TINA4_CORS_CREDENTIALS=true` stops the app at startup.** The Fetch Standard refuses that pair, so Tina4 won't start with it, and the error names both settings. List your actual origins, or leave credentials off.
 
 2. **Cookies need `SameSite=None; Secure`** for true cross-origin requests. If your API is on `api.example.com` and your frontend is on `app.example.com`, the default `Lax` cookie works because they share the same registrable domain. Different domains need `SameSite=None`.
 

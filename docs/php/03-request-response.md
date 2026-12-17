@@ -399,7 +399,7 @@ Convention: `Title-Case` for custom headers. Prefix with `X-`.
 
 ### CORS Headers
 
-Tina4 handles CORS from `TINA4_CORS_ORIGINS` in `.env`, once `CorsMiddleware` is registered ([Chapter 10](10-middleware-security.md)). By default it is empty, which denies every cross-origin request. List the origins your front end is served from:
+Tina4 handles CORS from `TINA4_CORS_ORIGINS` in `.env`; `App::start()` registers `CorsMiddleware` for every app ([Chapter 10](10-middleware-security.md)). By default it is empty, which denies every cross-origin request. List the origins your front end is served from:
 
 ```bash
 TINA4_CORS_ORIGINS=https://myapp.com,https://admin.myapp.com
