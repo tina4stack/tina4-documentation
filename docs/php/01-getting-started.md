@@ -548,7 +548,7 @@ The defaults that matter for development:
 | `TINA4_DATABASE_URL` | `sqlite:///data/app.db` | SQLite database path (created on first connection) |
 | `TINA4_LOG_LEVEL` | `ALL` | All log messages output |
 | `TINA4_CORS_ORIGINS` | _(empty)_ | No cross-origin browser requests; list your front end's origin to allow it |
-| `TINA4_RATE_LIMIT` | _(unset)_ | No rate limiting; set a number (for example `100`) to allow that many requests per minute per IP |
+| `TINA4_RATE_LIMIT` | _(unset)_ | No rate limiting; set `true` for 240 requests a minute per IP, or a number (for example `100`) for that many |
 
 **Log levels** control how much output Tina4 produces:
 

@@ -577,7 +577,7 @@ The important defaults for development:
 | `TINA4_DATABASE_URL` | `sqlite:///data/app.db` | SQLite database in the `data/` directory |
 | `TINA4_LOG_LEVEL` | `ALL` | All log messages are output |
 | `TINA4_CORS_ORIGINS` | unset | Deny by default -- no cross-origin request is allowed until you list the origins (`*` has to be asked for) |
-| `TINA4_RATE_LIMIT` | unset | The server's rate limiter is off until you set it (for example `100`, requests per window, per IP) |
+| `TINA4_RATE_LIMIT` | unset | The server's rate limiter is off until you set it (`true` for 240 requests per window per IP, or a number such as `100`) |
 | `TINA4_RATE_WINDOW` | `60` | Window length in seconds, so `TINA4_RATE_LIMIT=100` allows 100 requests a minute |
 
 **Log levels** control how much output Tina4 produces:
