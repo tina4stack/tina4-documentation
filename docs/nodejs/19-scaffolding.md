@@ -322,6 +322,8 @@ Generators accept these field types. Each type maps to a specific column type in
 | `datetime` | `DATETIME` | `<input type="datetime-local">` | Formatted date |
 | `blob` | `BLOB` | `<input type="file">` | Download link |
 
+A foreign key takes its referenced model, and optionally an `ON DELETE` action: `author_id:fk:Author` writes an `INTEGER` column and the index `idx_<table>_author_id`, and `author_id:fk:Author:cascade` (or `set_null`, `restrict`, `no_action`) also writes `FOREIGN KEY (author_id) REFERENCES <author table> (id)`. Generate the referenced model first, so its migration runs first.
+
 ### Table Naming Convention
 
 Tina4 uses singular table names. The model name `Product` maps to the table `product`. The model name `OrderItem` maps to `order_item`. The generator handles the conversion.

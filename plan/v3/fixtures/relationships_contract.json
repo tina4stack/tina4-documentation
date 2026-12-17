@@ -54,8 +54,9 @@
     "names in each language's own idiom, which scripts/audit-contract-fixtures.py",
     "normalises and matches."
   ],
-  "version": 1,
+  "version": 2,
   "decided": "2026-08-12",
+  "amended": "2026-12-11 (ADR-0122: read-side-only now applies to fields that do not opt in to constraint=True; rule texts reworded, cases unchanged)",
   "feature": "21 - Declarative ORM relationships (REL-DEC-01 read-side-only cascade + drop Python on_delete; REL-DEC-02 Node declarative auto-wire + lazy load, soft-delete traversal filter, bounded eager IN + paged lazy, PHP static eagerLoad)",
   "invariants": [
     {
@@ -122,7 +123,7 @@
     {
       "id": "rel-read-side-only-no-db-cascade",
       "adr": "REL-DEC-01",
-      "rule": "Relationships are READ-SIDE-ONLY: the framework emits no DB-level ON DELETE cascade, so deleting a parent leaves its children in the database. After hard-deleting a parent that has two children, the parent row is gone (COUNT=0) but both child rows survive (COUNT=2) in all four. Referential integrity is the migration/DDL's job.",
+      "rule": "Relationships are READ-SIDE-ONLY: the framework emits no DB-level ON DELETE cascade, so deleting a parent leaves its children in the database. After hard-deleting a parent that has two children, the parent row is gone (COUNT=0) but both child rows survive (COUNT=2) in all four. Referential integrity is the migration/DDL's job. ADR-0122 (2026-12-11): still true for a field that does not opt in; a field with constraint=True gets a real FOREIGN KEY and ON DELETE (foreign_key_contract.json).",
       "why": "REL-DEC-01: no engine-level referential action is emitted (consistent with the no-FK Firebird rule). This NEGATIVE-control case proves there is no phantom cascade -- children are NOT removed by a parent delete. Proven by a raw COUNT on the real table -- no mocks.",
       "suites": {
         "ruby": "spec/relationships_contract_spec.rb",
@@ -137,7 +138,7 @@
     {
       "id": "rel-python-on-delete-dropped",
       "adr": "REL-DEC-01",
-      "rule": "Python-only: the phantom `on_delete=` parameter on ForeignKeyField -- which silently did nothing -- is DROPPED. Declaring on_delete now RAISES a clear read-side-only ValueError ('relationships are read-side-only and emit no ON DELETE / REFERENCES clause; enforce referential integrity in your migration DDL instead') rather than misleading the developer into thinking a DB cascade is configured. PHP/Ruby/Node never accepted an on_delete option, so there is nothing to drop there.",
+      "rule": "Python-only: the phantom `on_delete=` parameter on ForeignKeyField -- which silently did nothing -- is DROPPED. Declaring on_delete now RAISES a clear read-side-only ValueError ('relationships are read-side-only and emit no ON DELETE / REFERENCES clause; enforce referential integrity in your migration DDL instead') rather than misleading the developer into thinking a DB cascade is configured. PHP/Ruby/Node never accepted an on_delete option, so there is nothing to drop there. AMENDED by ADR-0122 (2026-12-11): on_delete is real again, but ONLY alongside the constraint=True opt-in; on_delete WITHOUT constraint=True still raises this read-side-only ValueError (foreign_key_contract.json, fk-on-delete-validation, holds the four-way rule).",
       "why": "REL-DEC-01 (do not ship a param that does nothing): a silent no-op parameter is a phantom API. Dropping it and failing loudly is the honest behaviour -- the error names the read-side-only contract and the remedy. This is a Python-only mechanism (the other three have no such option), so the invariant is Python-scoped.",
       "suites": {
         "python": "tests/test_relationships_contract.py"
