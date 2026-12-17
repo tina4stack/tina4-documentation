@@ -23,26 +23,28 @@ four frameworks, each with its contract fixture written first.
 
 ## Build (fixture first, then Python, PHP, Ruby, Node; real servers, zero skips, mutation-proved)
 - [x] ADR-0050 `response_types_contract.json` written (10 invariants, 63 structured cases)
-- [ ] ADR-0050 the four ports (largest; HTML sniffing
+- [x] ADR-0050 the four ports (largest; HTML sniffing
       stops, strict JSON, one buffered builder, Node/PHP stop writing on call, Ruby drops
       `csv`/`add_cors_headers`, streamed `file()`)
-- [ ] ADR-0045 `middleware_contract.json`; after-hook table in all four
-- [ ] ADR-0046 system-route tier, monotonic uptime (Python/PHP/Node), `no-store`, readiness
+- [x] ADR-0045 `middleware_contract.json`; after-hook table in all four
+- [x] ADR-0046 system-route tier, monotonic uptime (Python/PHP/Node), `no-store`, readiness
       registry with bounded probes, Docker `HEALTHCHECK`; `health_contract.json` v3
-- [ ] ADR-0047 `shutdown_contract.json`; coordinator, budget split, LIFO hooks, supervisor;
+- [x] ADR-0047 `shutdown_contract.json`; coordinator, budget split, LIFO hooks, supervisor;
       Node cluster primary fix first
-- [ ] ADR-0048 the five owed `cors_contract.json` invariants, PHP automatic CORS,
+- [x] ADR-0048 the five owed `cors_contract.json` invariants, PHP automatic CORS,
       `Expose-Headers`, `*`+credentials fails startup
-- [ ] ADR-0049 `rate_limit_contract.json`; token bucket, opt-in in all four, startup
+- [x] ADR-0049 `rate_limit_contract.json`; token bucket, opt-in in all four, startup
       validation incl. trusted-proxy entries, `TINA4_RATE_LIMIT_URL`, absolute reset
-- [ ] ADR-0119 signed CSRF cookie, no-cache rule; cookie cases in `csrf_contract.json`
-- [ ] ADR-0064 write the owed `ormcollection_contract.json` (proves what ships)
-- [ ] ADR-0097 the owed `TINA4_COEP` opt-in
-- [ ] ADR-0037 carry-forward: drop or document PHP's native `ibase_*` Firebird path
-- [ ] Release notes: the migration lines for 0050 (sniffing, JSON types, 204), 0047
+- [x] ADR-0119 signed CSRF cookie, no-cache rule; cookie cases in `csrf_contract.json`
+- [x] ADR-0064 write the owed `ormcollection_contract.json` (proves what ships)
+- [x] ADR-0097 the owed `TINA4_COEP` opt-in
+- [x] ADR-0037 carry-forward: drop or document PHP's native `ibase_*` Firebird path
+- [x] ADR-0122 (added 2026-12-11): foreign key columns indexed by default, constraint opt-in
+- [x] Release notes: the migration lines for 0050 (sniffing, JSON types, 204), 0047
       (timeout), 0048 (`*`+credentials), 0049 (Node limiter off)
 
 ## Commits
+- 3.13.171 (2026-12-17): every build item above shipped in all four frameworks; see `docs/<lang>/36-releases.md`
 - docs: rulings on branch adr/settle-proposed-before-3.14
 
-## Status: In Progress
+## Status: Complete

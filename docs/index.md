@@ -63,13 +63,13 @@ A lightweight, read-only desktop reviewer that understands your Tina4 layout, le
 <a class="tp-cta" href="/download/code-viewer/">Download the Code Viewer →</a>
 :::
 
-## Current framework release: 3.13.170
+## Current framework release: 3.13.171
 
-Python, PHP, Ruby and Node.js are aligned on 3.13.170. Tokens, sessions, sign-in and the rate
-limiter now follow one set of rules in all four: a token always expires, a credential that fails
-is a 401, and the API key opens secured routes without attaching a user. `TINA4_SESSION_TTL=0`
-never expires, and an unreachable SSO provider no longer stops the app. One change can stop an app
-that used to start: an invalid `TINA4_RATE_LIMIT` or `TINA4_RATE_WINDOW`. [Read the release notes](/python/36-releases.md).
+Python, PHP, Ruby and Node.js are aligned on 3.13.171. It settles the Proposed decisions ahead of
+3.14, the stable line: what a handler returns decides what it sends, middleware hooks answer from one
+table, and shutdown, CORS, health and readiness behave the same in all four. The rate limiter is off
+until you ask, and every foreign key column gets its index. Several changes can stop an app that used
+to start, so read the behaviour changes first. [Read the release notes](/python/36-releases.md).
 
 
 
@@ -99,6 +99,8 @@ Read https://tina4.com/llms.txt and build me a REST API with a Todo model and JW
 No signup, no plugin. [llms.txt](/llms.txt) is a bootstrap protocol written for machines: it tells your assistant to drive the `tina4` CLI, generate the scaffold, and use the built-ins instead of inventing them. That last part is why the output runs.
 
 ## What's new
+
+**v3.13.171 (2026-12-17)** - The Proposed decisions settled before 3.14, in all four frameworks. A returned string is text and a number is JSON, middleware hooks answer from one table, shutdown drains in one order, CORS and rate-limit settings are checked at startup, `/ready` joins `/health`, every foreign key column gets an index, and Firebird ids no longer collide with existing rows. [full notes](/python/36-releases.md)
 
 **v3.13.170 (2026-12-05)** - Tokens, sessions, sign-in and the rate limiter follow one set of rules in all four frameworks. A token always expires, a credential that fails is a 401, and the API key opens secured routes without a user. `TINA4_SESSION_TTL=0` never expires, sign-in examples call `regenerate()`, an unreachable SSO provider no longer stops the app, and an invalid rate-limit setting stops the start. [full notes](/python/36-releases.md)
 

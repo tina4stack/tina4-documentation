@@ -666,12 +666,12 @@ def check_landing_page_version() -> tuple[int, list[str]]:
     if not notes.exists() or not index.exists():
         return 0, lines
 
-    note_versions = re.findall(r"^## v(\d+\.\d+\.\d+)", notes.read_text(), re.M)
+    note_versions = re.findall(r"^## v(\d+\.\d+\.\d+)", notes.read_text(encoding="utf-8"), re.M)
     if not note_versions:
         return 0, lines
     latest = note_versions[0]
 
-    page_versions = re.findall(r"\*\*v(\d+\.\d+\.\d+)", index.read_text())
+    page_versions = re.findall(r"\*\*v(\d+\.\d+\.\d+)", index.read_text(encoding="utf-8"))
     if not page_versions:
         lines.append(red(f"  ✗ docs/index.md names no version; latest release is v{latest}"))
         return 1, lines
@@ -687,7 +687,7 @@ def check_landing_page_version() -> tuple[int, list[str]]:
     # prose drifted silently - stuck at 3.13.142 while the What's-new block
     # advanced to .149 - because this check only policed the **v... entries.
     # Police the current-release block too, so the headline number cannot rot.
-    text = index.read_text()
+    text = index.read_text(encoding="utf-8")
     block = re.findall(r"Current framework release:\s*(\d+\.\d+\.\d+)", text) \
         + re.findall(r"aligned on (\d+\.\d+\.\d+)", text)
     stale = [v for v in block if v != latest]
