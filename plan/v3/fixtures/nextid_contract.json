@@ -58,9 +58,11 @@
     "",
     "Each invariant names a REAL suite file per framework carrying the SAME case",
     "names in each language's own idiom, which scripts/audit-contract-fixtures.py",
-    "normalises and matches."
+    "normalises and matches.",
+    "",
+    "Version 2 (2026-12-17, 3.13.171): get_next_id on a table that already holds rows continues after MAX(pk) on every engine. Firebird created GEN_<TABLE>_ID at 0, so the first id collided with an existing row (data corruption) in all four; it is now created on first use seeded from MAX(pk). Invariant nextid-continues-after-existing-rows."
   ],
-  "version": 1,
+  "version": 2,
   "decided": "2026-08-12",
   "feature": "16 - Race-safe database next-id (fix the generic get_next_id TOCTOU + the PostgreSQL first-use race; give MongoDB one correct atomic findOneAndUpdate($inc) path in all four)",
   "invariants": [
@@ -95,6 +97,21 @@
       "cases": [
         "mongo next id increments monotonically",
         "concurrent mongo next id yields distinct ids"
+      ]
+    },
+    {
+      "id": "nextid-continues-after-existing-rows",
+      "adr": "NEXTID-DEC-01",
+      "rule": "On a table that already holds rows 1..5 (inserted by raw SQL, so no counter exists yet), the first get_next_id returns 6 and the second 7, and inserting the returned id succeeds - on SQLite, PostgreSQL, MySQL, MSSQL and Firebird. On Firebird the generator GEN_<TABLE>_ID is created on first use with CREATE SEQUENCE ... START WITH MAX(pk) + 1; an existing generator is left alone, and a name with no table behind it starts at 1.",
+      "why": "A counter that starts at 0 on a table with rows hands out ids the table already has, so the next insert fails or, with no primary key, duplicates a row. Firebird did exactly that in all four frameworks. Measured red on v3 for Firebird only (first id 1); mutation: start the sequence at 1 and the case goes red again.",
+      "suites": {
+        "python": "tests/test_nextid_contract.py",
+        "php": "tests/NextIdContractTest.php",
+        "ruby": "spec/nextid_contract_spec.rb",
+        "nodejs": "test/nextIdContract.test.ts"
+      },
+      "cases": [
+        "first next id on a table with rows continues after the max id"
       ]
     }
   ]
