@@ -534,6 +534,31 @@ for p in author.posts:
     print(p.title)
 ```
 
+### Foreign key indexes and constraints
+
+When `create_table()` or a migration from `tina4 generate model` builds the table, it will index every `ForeignKeyField` column as `idx_<table>_<column>`, on every engine. Without that index, PostgreSQL would scan the whole child table for every join on the column and for every parent you delete, because PostgreSQL never indexes a referencing column on its own. `index=False` leaves the index out.
+
+The database won't refuse an orphan row unless the field asks it to. `constraint=True` adds a real `FOREIGN KEY ... REFERENCES` clause, and `on_delete` picks what happens to the children when a parent row goes:
+
+```python
+class BlogPost(ORM):
+    table_name = "posts"
+    id = IntegerField(primary_key=True, auto_increment=True)
+    title = StringField()
+    author_id = ForeignKeyField(to=Author, related_name="posts",
+                                constraint=True, on_delete="cascade")
+```
+
+`on_delete` takes `"cascade"`, `"set null"`, `"restrict"` or `"no action"` (the default, which writes no clause). It only works alongside `constraint=True`: on its own it throws `ValueError`, because nothing would act on it. The constraint is written on PostgreSQL, MySQL, Microsoft SQL Server (MSSQL) and SQLite. Firebird keeps Tina4's no-foreign-key rule, so `constraint=True` there throws `ForeignKeyNotSupportedError` and creates nothing, while the index still goes in. Create the parent table first: if it isn't there yet, `create_table()` returns `False` and logs the missing table's name.
+
+The generator takes the same choice: `--fields "author_id:fk:Author"` indexes the column, and `"author_id:fk:Author:cascade"` adds the constraint too (`set_null`, `restrict` and `no_action` work the same way).
+
+A table that already exists keeps the DDL it was built with. Add the index in a migration:
+
+```sql
+CREATE INDEX idx_posts_author_id ON posts (author_id);
+```
+
 ### has_many
 
 An author has many posts:
@@ -1415,9 +1440,9 @@ The three `POST` routes are secured by default, so test them with an `Authorizat
 
 **Problem:** You save a post with `author_id = 999` and it succeeds, even though no author with ID 999 exists.
 
-**Cause:** SQLite does not enforce foreign key constraints by default. The ORM defines the relationship through `has_many`/`belongs_to` methods, but the database itself may not enforce it.
+**Cause:** The `ForeignKeyField` doesn't ask for a constraint. On its own it wires the relationship accessors and indexes the column; the database gets no `FOREIGN KEY`, so nothing stops the orphan.
 
-**Fix:** Enable SQLite foreign keys with `PRAGMA foreign_keys = ON;` in a migration, or validate the foreign key in your route handler before saving.
+**Fix:** Add `constraint=True` to the field (and `on_delete` if children should follow their parent), or add the constraint in a migration for a table that already exists. See [Foreign key indexes and constraints](#foreign-key-indexes-and-constraints).
 
 ### 8. N+1 query problem
 

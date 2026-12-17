@@ -213,13 +213,16 @@ TINA4_DATABASE_URL=mongodb://user:password@hostname:27017/database_name
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_CORS_ORIGINS` | _(empty)_ | Comma-separated allowed origins. Empty denies every cross-origin request; `*` allows all and has to be set explicitly. In production, list your actual domains. |
-| `TINA4_CORS_METHODS` | `GET,POST,PUT,PATCH,DELETE,OPTIONS` | Comma-separated HTTP methods allowed in cross-origin requests. |
-| `TINA4_CORS_HEADERS` | `Content-Type,Authorization,X-Request-ID` | Comma-separated headers the client is allowed to send. |
-| `TINA4_CORS_CREDENTIALS` | `true` | Whether the browser sends cookies and auth headers in cross-origin requests. |
-| `TINA4_CORS_MAX_AGE` | `86400` | How long (seconds) the browser caches preflight responses. `86400` = 24 hours. |
+| `TINA4_CORS_ORIGINS` | _(empty)_ | Allowed origins, comma-separated or a JSON array. Empty denies every cross-origin request; `*` allows all, must be the only entry and has to be set explicitly. Each origin is `scheme://host[:port]` (http or https, no path, query, userinfo or wildcard host), or `null`. Tina4 compares them lower-cased with the default port dropped, so `https://App.Example:443/` matches the browser's `https://app.example`. In production, list your actual domains. |
+| `TINA4_CORS_METHODS` | `GET, POST, PUT, PATCH, DELETE, OPTIONS` | HTTP methods allowed in cross-origin requests. Python and PHP send the default as `GET,POST,PUT,PATCH,DELETE,OPTIONS`, Ruby as written here, Node as `GET, POST, PUT, DELETE, PATCH, OPTIONS`. |
+| `TINA4_CORS_HEADERS` | `Content-Type,Authorization,X-Request-ID` | Headers the client is allowed to send. |
+| `TINA4_CORS_EXPOSE_HEADERS` | `X-Request-ID` | Response headers browser code may read, sent as `Access-Control-Expose-Headers` on an allowed cross-origin response (never on a preflight or a refusal). `*` is not accepted. |
+| `TINA4_CORS_CREDENTIALS` | `false` | Whether the browser may send cookies and auth headers in cross-origin requests. `true`/`false`/`1`/`0`/`yes`/`no`/`on`/`off`. |
+| `TINA4_CORS_MAX_AGE` | `86400` | How long (whole seconds, 0 or more) the browser caches preflight responses. `86400` = 24 hours. |
 
-**Gotcha:** `TINA4_CORS_ORIGINS=*` combined with `TINA4_CORS_CREDENTIALS=true` is invalid per the CORS spec. Tina4 handles this automatically -- when origin is `*`, the credentials header is not sent.
+The six settings are read once, at startup, after `.env` is loaded, and every request uses that one policy. A value that cannot work stops the app at startup with `CorsConfigError` naming the setting: an origin with a path or a wildcard host, `*` beside other origins, an empty list entry (`a,,b`), a method or header name that isn't a token, `*` in `TINA4_CORS_EXPOSE_HEADERS`, a credentials value that isn't a boolean, or a max-age that isn't a whole number of seconds. An empty value takes the default.
+
+**Gotcha:** `TINA4_CORS_ORIGINS=*` combined with `TINA4_CORS_CREDENTIALS=true` is invalid per the Fetch Standard, so Tina4 stops at startup with an error naming both settings. List the exact origins instead, or leave credentials off.
 
 ### Security Headers
 
@@ -475,7 +478,7 @@ Everything else uses sensible defaults:
 - File-based sessions (1 hour TTL)
 - File-based queue
 - In-memory response cache
-- CORS allows all origins
+- CORS denies every cross-origin request until `TINA4_CORS_ORIGINS` lists one
 - No rate limit; set `TINA4_RATE_LIMIT` to switch it on
 - No CSRF form-token check; set `TINA4_CSRF=true` to switch it on
 - Security headers active
@@ -547,11 +550,12 @@ TINA4_DATABASE_URL=sqlite:///data/app.db
 # TINA4_ORM_PLURAL_TABLE_NAMES=false
 
 # --- CORS ---
-TINA4_CORS_ORIGINS=*
-TINA4_CORS_METHODS=GET,POST,PUT,PATCH,DELETE,OPTIONS
-TINA4_CORS_HEADERS=Content-Type,Authorization,X-Request-ID
-TINA4_CORS_CREDENTIALS=true
-TINA4_CORS_MAX_AGE=86400
+# TINA4_CORS_ORIGINS=https://app.example.com
+# TINA4_CORS_METHODS=GET,POST,PUT,PATCH,DELETE,OPTIONS
+# TINA4_CORS_HEADERS=Content-Type,Authorization,X-Request-ID
+# TINA4_CORS_EXPOSE_HEADERS=X-Request-ID
+# TINA4_CORS_CREDENTIALS=false
+# TINA4_CORS_MAX_AGE=86400
 
 # --- Security Headers ---
 # TINA4_FRAME_OPTIONS=SAMEORIGIN
