@@ -349,6 +349,8 @@ Your code never changes. `cache_get`, `cache_set`, and the `ResponseCache` middl
 
 If a backend's driver is missing or its service or credentials are unreachable, Tina4 logs a warning and falls back to the **file** backend -- a real, persistent cache, never a silent no-op. Your app keeps caching even when Redis is down.
 
+That covers start-up. If Redis or Valkey fails once the app is running, each cache call still serves its fail-open answer (a get is a miss, a set does nothing, a delete returns false, stats report a size of 0) and the cache logs a warning naming the operation: `Cache get failed; serving fail-open (backend error swallowed)`. You get at most one such line per operation a minute; the next one says how many failures were not logged in between. A plain miss is not an error and logs nothing.
+
 ---
 
 ## 7. Direct Cache API (Key/Value)

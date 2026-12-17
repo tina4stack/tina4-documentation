@@ -117,7 +117,8 @@ argument beats the env (ADR-0024). PHP reads some cache env via raw `getenv` and
 - MID-LIFE DEGRADATION IS SILENT (CI-02, shared): the visible-fallback guarantee is SELECTION-TIME
   only. A backend that dies AFTER selection yields silent misses and silent `set` no-ops, with no
   warning and no re-fallback, in all four. The invariant "an-unreachable-backend-degrades-visibly"
-  holds at startup but not at runtime.
+  holds at startup but not at runtime. Decided 2026-12-17 (ADR-0024 amendment, invariant `a-swallowed-backend-error-is-logged`): a
+  swallowed Redis/Valkey error is logged, once per operation per 60 seconds; there is still no re-fallback.
 - CACHE-OF-THE-CACHE is avoided: the database backend forces `TINA4_AUTO_CACHING`/`TINA4_DB_CACHE`
   off around its own connection so the cache's own reads do not recurse into caching.
 

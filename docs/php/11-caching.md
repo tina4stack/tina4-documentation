@@ -328,6 +328,8 @@ All three layers share one set of backends, selected by `TINA4_CACHE_BACKEND`. S
 
 If a configured network or driver backend is unreachable -- the driver is missing, the service is down, the credentials are wrong -- Tina4 logs a warning and falls back to the **file** backend. It never silently degrades to a no-op, so you always get a real cache.
 
+That covers start-up. If Redis or Valkey fails once the app is running, each cache call still serves its fail-open answer (a get is a miss, a set does nothing, a delete returns false, stats report a size of 0) and the cache logs a warning naming the operation: `Cache get failed; serving fail-open (backend error swallowed)`. You get at most one such line per operation a minute; the next one says how many failures were not logged in between. A plain miss is not an error and logs nothing.
+
 ### Memory (Default)
 
 ```bash
