@@ -35,13 +35,19 @@
 - [x] Node depth capped at 10 frames
 - [x] Ruby/Node anonymous frames not counted
 - [x] Non-integer `levels_back` behaved four ways
-- [ ] Open (owner): at `levels_back = 0` an anonymous caller is omitted in Python/PHP and skipped to the next named frame in Ruby/Node (pre-existing, unchanged here)
-- [ ] Open (owner): native frames (`array_map`, `each`, `Array.forEach`) are counted where the language's backtrace reports them
 
 ## Commits
 - py `24c13ffb` logger: find own frames by module and require an integer levels_back
 - php `9dad8c5c` logger: find own frames by class and require an integer levelsBack
+- php `e79d0d3c` logger: move the levelsBack check out of emit() to hold the metrics baseline
 - rb `ae0cb21` logger: find own frames by file, count lambdas, require an integer levels_back
 - node `495be259` logger: drop own frames by identity, reach deep stacks, require an integer levelsBack
 
-## Status: In Progress (PRs open, awaiting CI and merge; docs merges last)
+PRs: tina4-python#432, tina4-php#495, tina4-ruby#261, tina4-nodejs#306, tina4-documentation#269 (merges last).
+Owner accepted PHP's `mixed $levelsBack` with an in-code integer check (2026-12-17).
+
+## Status: Complete
+
+Open questions for the owner (outside this task, recorded in feature 002):
+- At `levels_back = 0` an anonymous caller is omitted in Python/PHP and skipped to the next named frame in Ruby/Node (pre-existing, unchanged here).
+- Native frames (`array_map`, `each`, `Array.forEach`) are counted where the language's backtrace reports them.
