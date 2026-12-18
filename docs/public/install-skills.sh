@@ -227,6 +227,11 @@ publish_skills() {
       mv "$replacement" "$destination/$skill"
     done
     printf '%s\n' "$ref" > "$destination/.tina4-skills-ref"
+    # What is installed now, for the next `tina4 skills` to compare against: it
+    # backs up a skill whose files no longer match this record. Left out, the
+    # record described the install before this one (or nothing), so every skill
+    # looked edited, or a real edit went unnoticed and was overwritten.
+    cp "$manifest_file" "$destination/.tina4-skills.sha256"
     echo "  installed for $destination"
   done
 }
