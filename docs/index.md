@@ -63,13 +63,12 @@ A lightweight, read-only desktop reviewer that understands your Tina4 layout, le
 <a class="tp-cta" href="/download/code-viewer/">Download the Code Viewer →</a>
 :::
 
-## Current framework release: 3.13.171
+## Current framework release: 3.13.172
 
-Python, PHP, Ruby and Node.js are aligned on 3.13.171. It settles the Proposed decisions ahead of
-3.14, the stable line: what a handler returns decides what it sends, middleware hooks answer from one
-table, and shutdown, CORS, health and readiness behave the same in all four. The rate limiter is off
-until you ask, and every foreign key column gets its index. Several changes can stop an app that used
-to start, so read the behaviour changes first. [Read the release notes](/python/36-releases.md).
+Python, PHP, Ruby and Node.js are aligned on 3.13.172. It puts right an after hook that 3.13.171
+answered with a 500, stops the boot when a middleware class has no hook to run, and closes a security
+hole in PHP's built-in server. The bigger changes came in 3.13.171, so read both if you're coming from
+3.13.170. [Read the release notes](/python/36-releases.md).
 
 
 
@@ -99,6 +98,8 @@ Read https://tina4.com/llms.txt and build me a REST API with a Todo model and JW
 No signup, no plugin. [llms.txt](/llms.txt) is a bootstrap protocol written for machines: it tells your assistant to drive the `tina4` CLI, generate the scaffold, and use the built-ins instead of inventing them. That last part is why the output runs.
 
 ## What's new
+
+**v3.13.172 (2026-12-18)** - An after hook may return the request and response pair again, a middleware class without a hook stops the boot instead of guarding nothing, and PHP's built-in server keeps request headers out of the proxy setting. [full notes](/python/36-releases.md)
 
 **v3.13.171 (2026-12-17)** - The Proposed decisions settled before 3.14, in all four frameworks. A returned string is text and a number is JSON, middleware hooks answer from one table, shutdown drains in one order, CORS and rate-limit settings are checked at startup, `/ready` joins `/health`, every foreign key column gets an index, and Firebird ids no longer collide with existing rows. [full notes](/python/36-releases.md)
 

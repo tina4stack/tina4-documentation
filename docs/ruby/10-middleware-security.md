@@ -60,7 +60,9 @@ Tina4::Middleware.use(Tina4::RequestLoggerMiddleware)
 
 What a hook returns decides what happens next (ADR-0045). A `before_*` method that returns a Response answers with it and the handler is skipped; `false` refuses with a 403 (or the response it already set); `nil` continues. The `[request, response]` pair also continues, but it does not swap objects: change the request and response in place. After `nil` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
 
-An `after_*` method changes the response in place and returns `nil`, or returns a Response to replace it. Anything else, `false` and the pair included, is a logged 500. Every `after_*` method runs, whatever an earlier one returned.
+An `after_*` method changes the response in place and returns `nil`, or returns a Response to replace it. The pair keeps the response too, and logs a warning once per hook. Anything else, `false` included, is a logged 500. Every `after_*` method runs, whatever an earlier one returned.
+
+A hook is a class method whose name starts with `before_` or `after_` (`before` alone is not one). A middleware class without one would never run, so the app refuses to start and names the class and the route it is on (`MiddlewareConfigError`). A class attached after the app started refuses its requests with a logged 500.
 
 When the auth gate refuses a request (a 401 or 403), the route's own middleware and its `after_*` hooks don't run, because the route never ran. Global middleware registered with `Tina4::Middleware.use` still runs its `after_*` hooks, so a logger or a header middleware sees the refusal too.
 

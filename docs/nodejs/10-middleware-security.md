@@ -48,7 +48,9 @@ class MyMiddleware {
 
 What a hook returns decides what happens next (ADR-0045). A `before*` method that returns a Response answers with it and the handler is skipped; `false` refuses with a 403 (or the response it already set); `undefined` continues. The `[req, res]` pair also continues, but it does not swap objects: change the request and response in place. After `undefined` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
 
-An `after*` method changes the response in place and returns `undefined`, or returns a Response to replace it. Anything else, `false` and the pair included, is a logged 500. Every `after*` method runs, whatever an earlier one returned.
+An `after*` method changes the response in place and returns `undefined`, or returns a Response to replace it. The pair keeps the response too, and logs a warning once per hook. Anything else, `false` included, is a logged 500. Every `after*` method runs, whatever an earlier one returned.
+
+A hook is a `static` method whose name starts with `before` or `after`. A middleware class without one would never run, so the app refuses to start and names the class and the route it is on (`MiddlewareConfigError`). A class attached after the app started refuses its requests with a logged 500.
 
 Register class-based middleware globally with `Router.use()`:
 

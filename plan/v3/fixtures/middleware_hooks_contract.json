@@ -1,0 +1,33 @@
+{
+  "_comment": [
+    "SHARED FIXTURE - the source of truth for ADR-0123.",
+    "The four suites carry the same case names; each boots the REAL server of its framework in a child process.",
+    "A hook is what the dispatcher calls: before_*/after_* in Python and Ruby, a public static before*/after* in PHP, a static before*/after* in Node."
+  ],
+  "version": 1,
+  "feature": 33,
+  "adr": "ADR-0123",
+  "decided": "2026-12-18",
+  "takes_effect": "3.13.172",
+  "contract": "plan/v3/features/033-middleware-pipeline.md",
+  "invariants": [
+    {
+      "id": "a-middleware-without-a-hook-never-opens-a-route",
+      "adr": "ADR-0123",
+      "rule": "A middleware class in which the dispatcher finds no hook stops the boot with MiddlewareConfigError, naming the class, where it is used (the route, or global) and the methods it has. One the boot did not see - attached later, or dispatched through an entry point without a boot - refuses its requests with a logged clean 500 and the handler never runs. One hook of either kind, its own or inherited, is enough.",
+      "why": "A guard whose hook is misnamed (before instead of before_check) or not static was skipped without a word, so the route it was attached to answered everybody.",
+      "suites": {
+        "python": "tests/test_middleware_hooks_contract.py",
+        "php": "tests/MiddlewareHooksContractTest.php",
+        "ruby": "spec/middleware_hooks_contract_spec.rb",
+        "nodejs": "test/middlewareHooksContract.test.ts"
+      },
+      "cases": [
+        "a global middleware class without a hook stops the boot",
+        "a route middleware class without a hook stops the boot and names the route",
+        "a before hook an after hook or an inherited hook is enough to boot",
+        "a class without a hook attached after the boot refuses its requests"
+      ]
+    }
+  ]
+}

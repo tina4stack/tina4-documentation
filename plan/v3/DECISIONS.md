@@ -201,3 +201,10 @@ earlier files carry an inline note at the changed clause.
 | New / amendment | Changes | Predecessor keeps |
 | --- | --- | --- |
 | ADR-0024 amendment 2026-12-17 (idea 07, approved 2026-12-07) | a Redis/Valkey cache operation that swallows a backend error logs `Cache <op> failed; serving fail-open (backend error swallowed)` naming get/set/delete/clear/stats, at most once per operation per 60 seconds with a count of the lines held back; the start-up probe never logs it; a raw-transport error reply is an error, and a rejected `SELECT` makes the backend unavailable | fail-open per operation; the construction-time fallback to file and its warning; a genuine miss logs nothing |
+
+### 3.13.172 owner decisions (2026-12-18)
+
+| New / amendment | Changes | Predecessor keeps |
+| --- | --- | --- |
+| ADR-0045 amendment 2026-12-18 | the after table accepts the framework's own pair again: keeps the response, warns once per hook | every other row; a pair carrying another object is a protocol error |
+| ADR-0123 | a middleware class without a hook stops the boot; one attached later refuses its requests | hook discovery by name; PHP's rule for a name that resolves to no class |
