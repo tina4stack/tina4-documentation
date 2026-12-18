@@ -1,5 +1,22 @@
 # Release Notes
 
+## v3.13.172 (2026-12-18) - After hooks forgiven, guards that don't guard refused
+
+Every framework moves to 3.13.172. If 3.13.171 turned your pages into a 500, this is the fix. PHP apps on the built-in server should take it for the security fix too.
+
+**An after hook may return the pair again.** Up to 3.13.170 we told you to end an after hook with the request and response pair. 3.13.171 made that a 500, so one global hook took down every routed page, health checks included. The pair now keeps the response, exactly as returning nothing does, and the log asks for the newer form once per hook. A pair that carries a different response is still a logged 500, because ignoring it would lose the response you built.
+
+**A middleware class without a hook stops the boot.** The dispatcher only calls hooks it can recognise: `before_*` and `after_*` in Python and Ruby, a `public static` `before*` or `after*` in PHP, a `static` one in Node. A class with none used to be accepted and never run, so a guard with a misnamed hook guarded nothing. The app now refuses to start, and the error names the class, the route it is on and the methods it has. A class attached after the app has started refuses its requests with a logged 500.
+
+**PHP: request headers stay out of the proxy setting.** The built-in server no longer lets a request header set `$_SERVER['HTTP_PROXY']`, which command-line HTTP clients read as the outgoing proxy. The header is still on `$request->headers`. Apps served by Apache, nginx or PHP-FPM don't use this server.
+
+**Behaviour changes**
+
+- If the boot stops with `MiddlewareConfigError`, give the class a hook such as `before_check` (`beforeCheck` in PHP and Node), or remove it. If it was meant to guard a route, that route has been open, so check what was reachable.
+- Python: a two-argument function in a middleware list never ran, and is refused as well. Give it a third `next_handler` argument, or make it a class with a hook.
+- Python's example app had this very bug: its admin pages carried a guard that never ran. If you copied `AdminAuth` from it, rename `before` to `before_admin`.
+- The Python chapter's request timer stored its start time on the request, which raises. It keeps it in a `ContextVar` now.
+
 ## v3.13.171 (2026-12-17) - Settled before 3.14: the type decides, one shutdown, and an index on every foreign key
 
 Every framework moves to 3.13.171. This release settles the Proposed decisions before 3.14, the stable line, and most of them change how a handler's answer leaves the server. Read the behaviour changes at the end first: a string you return is no longer HTML.
@@ -65,7 +82,7 @@ Every framework moves to 3.13.171. This release settles the Proposed decisions b
 - PHP, MSSQL over pdo_dblib: `ANSI_PADDING` is fixed per column when the table is created, so a table created earlier over dblib keeps trimming until it is recreated or the column is altered.
 - A page that renders `{{ form_token() }}` for a visitor without a session goes out with `Cache-Control: no-store`, whatever the route set.
 - During a rolling upgrade, an anonymous form rendered by a 3.13.171 instance and posted to an older one is refused with 403. Finish the rollout, or keep a visitor on one version. Forms rendered before the upgrade keep working until their session expires.
-- An after hook that returns the `(request, response)` pair, `false` or anything but nothing or a Response is now a logged 500: change `return request, response` in after hooks to return nothing. A before hook that returns something outside its table (`true`, a string, a pair carrying a different response) is a logged 500 too, instead of carrying on. PHP: `Middleware::applyHookResult` is removed. Ruby: `ResponseCache#after_cache` returns `nil`.
+- An after hook that returns the `(request, response)` pair, `false` or anything but nothing or a Response is now a logged 500: change `return request, response` in after hooks to return nothing. (3.13.172 accepts the pair again, with a logged warning.) A before hook that returns something outside its table (`true`, a string, a pair carrying a different response) is a logged 500 too, instead of carrying on. PHP: `Middleware::applyHookResult` is removed. Ruby: `ResponseCache#after_cache` returns `nil`.
 - `TINA4_SHUTDOWN_TIMEOUT` must be a positive number of seconds. `0`, a negative value, or anything that isn't a plain number (`abc`, `30s`, `1e3`) now stops the boot with a message naming the setting; it used to warn and use 30. Set a positive number (fractions are fine) or remove it for the default. In Ruby and Node, `0` no longer means "close at once": use a small value such as `0.5`.
 - The shutdown timeout is now the whole budget, not just the drain: Python's uvicorn gets `ceil(drain)`, and Ruby's Puma `force_shutdown_after` gets the drain.
 - PHP: `$app->onShutdown()` hooks run newest first, before the database closes, and the call returns a removable handle instead of `$app`, so split a chained `->onShutdown($a)->onShutdown($b)` into two calls. `$app->shutdown()` returns a bool.

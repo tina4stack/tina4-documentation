@@ -148,22 +148,28 @@ class MyMiddleware:
 
 What a hook returns decides what happens next (ADR-0045). A `before_*` method that returns a Response answers with it and the handler is skipped; `False` refuses with a 403 (or the response it already set); `None` continues. The `(request, response)` pair also continues, but it does not swap objects: change the request and response in place. After `None` or the pair, a response left at 400 or more stops the chain as it stands. Any other return value is a logged 500.
 
-An `after_*` method changes the response in place and returns `None`, or returns a Response to replace it. Anything else, `False` and the pair included, is a logged 500. Every `after_*` method runs, whatever an earlier one returned.
+An `after_*` method changes the response in place and returns `None`, or returns a Response to replace it. The pair keeps the response too, and logs a warning once per hook. Anything else, `False` included, is a logged 500. Every `after_*` method runs, whatever an earlier one returned.
+
+A hook is a name starting with `before_` or `after_` (`before` alone is not one). A middleware class without one would never run, so the app refuses to start and names the class and the route it is on (`MiddlewareConfigError`). A class attached after the app started refuses its requests with a logged 500.
 
 ### Example: Request Timer (Class-Based)
 
 ```python
 import time
+from contextvars import ContextVar
+
+# A request has fixed attributes, so keep a per-request value in a ContextVar.
+started = ContextVar("request_started", default=None)
 
 class TimingMiddleware:
     @staticmethod
     def before_start_timer(request, response):
-        request._start_time = time.time()
-        return request, response
+        started.set(time.time())
+        return None
 
     @staticmethod
     def after_add_timing(request, response):
-        elapsed = time.time() - getattr(request, "_start_time", time.time())
+        elapsed = time.time() - (started.get() or time.time())
         response.add_header("X-Response-Time", f"{elapsed:.3f}s")
         return None   # keep the response; return a Response to replace it
 ```
