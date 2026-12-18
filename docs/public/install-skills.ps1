@@ -232,6 +232,7 @@ function Test-Tina4Checksums {
       }
     }
     Write-Host "  verified $($lines.Count) skill files against skills.sha256 (ref $ref)" -ForegroundColor Green
+    $script:verifiedManifest = ($lines -join "`n") + "`n"
   } finally {
     $sha256.Dispose()
     Remove-Item -LiteralPath $manifest -Force -ErrorAction SilentlyContinue
@@ -281,6 +282,12 @@ try {
       Move-Item -Path $replacement -Destination $installed -Force
     }
     Set-Content -Path (Join-Path $destination ".tina4-skills-ref") -Value $ref -NoNewline
+    # What is installed now, for the next `tina4 skills` to compare against: it
+    # backs up a skill whose files no longer match this record. Left out, the
+    # record described the install before this one (or nothing), so every skill
+    # looked edited, or a real edit went unnoticed and was overwritten.
+    # .NET, not Set-Content: Windows PowerShell would add a byte order mark or CRLF.
+    [System.IO.File]::WriteAllText((Join-Path $destination ".tina4-skills.sha256"), $script:verifiedManifest)
     Write-Host "  installed for $destination" -ForegroundColor Green
   }
 } finally {
@@ -292,8 +299,8 @@ Write-Host "  Done - $($installs.Count) skills installed for $target (ref $ref).
 # SIG # Begin signature block
 # MIIpMgYJKoZIhvcNAQcCoIIpIzCCKR8CAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAiPn+eZir7qm2b
-# Hqz5NbVM8TNRhW8ZZRP3O5sA7jYfyaCCDcgwggbNMIIEtaADAgECAhEAu/DMtbe4
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCIHIc1VWgSG+JP
+# sN/YYPtqw4S2/DM+p7yRMN7RahdJTqCCDcgwggbNMIIEtaADAgECAhEAu/DMtbe4
 # Mf0hrjJ3iuQMiTANBgkqhkiG9w0BAQwFADCBgDELMAkGA1UEBhMCUEwxIjAgBgNV
 # BAoTGVVuaXpldG8gVGVjaG5vbG9naWVzIFMuQS4xJzAlBgNVBAsTHkNlcnR1bSBD
 # ZXJ0aWZpY2F0aW9uIEF1dGhvcml0eTEkMCIGA1UEAxMbQ2VydHVtIFRydXN0ZWQg
@@ -372,20 +379,20 @@ Write-Host "  Done - $($installs.Count) skills installed for $target (ref $ref).
 # ZGF0aW9uIENvZGUgU2lnbmluZyAyMDIxIENBAhBSHYi/fckVnuNEWGHbEmHGMA0G
 # CWCGSAFlAwQCAQUAoHwwEAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwG
 # CisGAQQBgjcCAQQwHAYKKwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZI
-# hvcNAQkEMSIEIGYfK0V6tRuPecwNQ99UIJg0TMWSdon/iEB+9WVlaWbRMA0GCSqG
-# SIb3DQEBAQUABIIBgGRap50TLZUAYx7oqdpYG/+tGaeFdswz5x3b5HMFqw5lbkp+
-# rwLSXbaSQwBK0CuTPymjsZfefyp3BQKc4NzoBRNmuu1aX5IaSfZiWjUC+KvrP2RP
-# Pbltr3l0p7oABIU8EukAt0Q8plEKloUudbmCfkb1ngaUO9pURFEloCULKYnW1cPM
-# rxj//RJv702k/hgdZvWDyEhlPnEsfJUm5quR5oQicWLzPxvpFbPTK7oX5PNDVW9j
-# t3V7JxTv2SbkD6BFTlnDk6g/h4YpMjHby5mhQysLTmUujoSMr5+z1t2M/9oruqPh
-# +Zh4L0D7gEZKbXLpcyJRdgTBdLWShYz/CQhV+7WZ17IsQjt7LoR+47p92BO8w+8X
-# SNdTaW12laMLa6LLaAt7SSYTdorfLzPZ/ae6foa5IH6nCTwr/DVT7yclT5cBlQJo
-# u9gGZbnratn+e49Hd0X3tqP9jOW2U6l9aihYy/5GoHn1Qu62VtAlib4WHxqdLm6a
-# dDfzK1dg+79qoXSxtqGCGBUwghgRBgorBgEEAYI3AwMBMYIYATCCF/0GCSqGSIb3
+# hvcNAQkEMSIEIL6WQzVujiT1gHZwmqNPRtkUikfMPBMe0X/wMeCZlDehMA0GCSqG
+# SIb3DQEBAQUABIIBgFiY+JD3wmnk23t+UujkLe4MwMSbl2cMzhYDtZTSd1N6Zpev
+# MvcHJ85lVWPzot+wAlOtxvJRnHvT4lMAuaMdl2/Ebz3h2lFNSf7Vdis4DBQvUt5V
+# 7v1BJFcg61Wk5RcMDnZC9v2PzvA9UdxAsfrKniy0hjkJlMxQXhnV2NuVpCa90GoV
+# XbWlFljnRG7GlJn53sF2o+SyH7Q/GP6kbjuVc6FVvjUf7E2pdZmupmaqJGunGtMt
+# 3peCCeLBSuDDlINzztU6rdW6UTFU80+aQLbOIg09oBJmLJlkqbrf1FV0SPp3pV7j
+# NPgsLDS/iZ85ox9XOMTyfSbC8ntMcKedVBrSnlu2BM7JDAlC8hikEMV2mKwQmGz2
+# zXYlSxrW4LFvhI1UTJBe5ffKv1r4DUSgdGDE9PXWJH/+DSDpMLic556qsxvO5u2f
+# u1F5PbS3oie88UVJlyqwas8X7RzKcd+fPZUiu1EsKB6ugPCFUmdnemtkzFLtrJxH
+# SXD/KjS4O1wjJSiWT6GCGBUwghgRBgorBgEEAYI3AwMBMYIYATCCF/0GCSqGSIb3
 # DQEHAqCCF+4wghfqAgEDMQ0wCwYJYIZIAWUDBAICMIHOBgsqhkiG9w0BCRABBKCB
-# vgSBuzCBuAIBAQYLKoRoAYb2dwIFAQswMTANBglghkgBZQMEAgEFAAQgjwAGSAHy
-# DmgsLQIFNsBdBBy+K7KUavSMFLexm+E4fO8CBwqofHm+fQUYDzIwMjYxMjE4MDY1
-# MTA0WjADAgEBoFSkUjBQMQswCQYDVQQGEwJQTDEhMB8GA1UECgwYQXNzZWNvIERh
+# vgSBuzCBuAIBAQYLKoRoAYb2dwIFAQswMTANBglghkgBZQMEAgEFAAQgYvDzo2mC
+# e1XHxvNSNguc3Fyvi0EgvsdEIvtxf26XT9MCBwqofHnc3rYYDzIwMjYxMjE4MDkx
+# MDU2WjADAgEBoFSkUjBQMQswCQYDVQQGEwJQTDEhMB8GA1UECgwYQXNzZWNvIERh
 # dGEgU3lzdGVtcyBTLkEuMR4wHAYDVQQDDBVDZXJ0dW0gVGltZXN0YW1wIDIwMjag
 # ghMQMIIGgjCCBGqgAwIBAgIQKPB3wRw2vf5fdDJHcCcuAzANBgkqhkiG9w0BAQwF
 # ADBWMQswCQYDVQQGEwJQTDEhMB8GA1UEChMYQXNzZWNvIERhdGEgU3lzdGVtcyBT
@@ -492,22 +499,22 @@ Write-Host "  Done - $($installs.Count) skills installed for $target (ref $ref).
 # MFYxCzAJBgNVBAYTAlBMMSEwHwYDVQQKExhBc3NlY28gRGF0YSBTeXN0ZW1zIFMu
 # QS4xJDAiBgNVBAMTG0NlcnR1bSBUaW1lc3RhbXBpbmcgMjAyMSBDQQIQKPB3wRw2
 # vf5fdDJHcCcuAzANBglghkgBZQMEAgIFAKCCAVYwGgYJKoZIhvcNAQkDMQ0GCyqG
-# SIb3DQEJEAEEMBwGCSqGSIb3DQEJBTEPFw0yNjEyMTgwNjUxMDRaMDcGCyqGSIb3
+# SIb3DQEJEAEEMBwGCSqGSIb3DQEJBTEPFw0yNjEyMTgwOTEwNTZaMDcGCyqGSIb3
 # DQEJEAIvMSgwJjAkMCIEIIW+kOEK0kONfMkotq9IsJqyCBd87PiwEmxY05EFJcQ8
-# MD8GCSqGSIb3DQEJBDEyBDDg3g9UXbTF9wu7IPcSv5JgTHkvtEsEYzmMLQZSjTO6
-# fp+/lLdls7Rgqwk7Yi8btuwwgZ8GCyqGSIb3DQEJEAIMMYGPMIGMMIGJMIGGBBRX
+# MD8GCSqGSIb3DQEJBDEyBDBS6S78cgFH1v1Yc5sutfqurZZffeVEVWZDnXek98ab
+# lGSdlTW43YFNU0mIqFBIHQwwgZ8GCyqGSIb3DQEJEAIMMYGPMIGMMIGJMIGGBBRX
 # FGhBDKha80JO+RZKUTYQ9NONmDBuMFqkWDBWMQswCQYDVQQGEwJQTDEhMB8GA1UE
 # ChMYQXNzZWNvIERhdGEgU3lzdGVtcyBTLkEuMSQwIgYDVQQDExtDZXJ0dW0gVGlt
 # ZXN0YW1waW5nIDIwMjEgQ0ECECjwd8EcNr3+X3QyR3AnLgMwDQYJKoZIhvcNAQEB
-# BQAEggIAKjrGB2Vw1lwFbyq84Jgs15WBuWTmcd/1NsPHMvgDEIP65Q3DHeFrLzF0
-# 50dJgHpiKIqb9wQ4MHWzCVxD5rFkABYj1//nbQ9UiI4X2DG3kM9Yi0Kkw/XYkLx3
-# on9vw5drjBENdhQpTXtYEnQHnaVwaAMhKxiRx57AQhYO3lQb+uyiLHZ3HDjRhzWW
-# HSILkaAHfKBGkDlA8IOEDt13ua0qa7y6FH0iqHiA2IRtGUDaFbDrDqhc8BOk8EYE
-# 7mSX1CZF1/z1NBi/ddPj870fy/SQu15g0xKJgE+BQKah3JqPIZ+fZl2hn9c15ZVv
-# +iYFFEhMFRWl4j64RNTJIGBrqr4ignf6to2adYU2At5WSmKPcRFXXO4VCcdLTr42
-# KoFCbvXs68CBxuT9ycp0Q5YJ2XnMBusaNE5qhX/JeVqvsBssUxpWr1H8YQpBmgTW
-# 92uUiPmkKsJSixvrF5GoRzGhbnsEmvSTUZTi4MOO8CDUqGeBSLMYwsFak2gm0alR
-# Q/8+HMc0+kEvPnHhNP/P7qOIH01xhyKVp+WWbgci4pq0ufbf8cK79KiyLHMvCcI5
-# 3lclzybEZHHUEI7zuzz8gJG5C7HV9HRYmWeaIpqDDM5yGfxe7oYi+mk1HrmS0R6j
-# TuNO/nlK9zhk6F+JAXfDiVhdh5mONPfCxEeKecIhwI76tNQYXEc=
+# BQAEggIAfpnQDqN82LqSGD0SiBh+IWEAeSMZNVxQbUcgUNZM+04imzqRR1TkIdfQ
+# UhgqvBc1YzFkP43VK2WY6TParr4x6S6T6mYq9HUC+4DsBYsowb4MUAlzYVs/pSjs
+# /rhPCyini+5x4JPcDBqGJMOlD491uTrjVfDLropv2jbk7HPzppyO/64BaQg8YR7A
+# UsNfCpvK2nmHlzryMULy6mnEod9LqY5XlCJMT6gB9IuJdzmPtkbZVBjGTJ5WGTs8
+# wkKa3S2JTxmEM2zVst1yIhNP/vt8V4i30BbqkNXRbKs26daTBFsunXysSmHRD3IP
+# KUIUATO6ovUJaXiN5Tr31rSUBBX+Ba/HsKC+99YYTHVcXL7n95Jf1wZbHL8UXtLg
+# RnMxCIZgAlgTvQpqVhEyECH1xHdPFXmMR5tjK7Aw+wPPuAK+8VemeK6iKPp251AM
+# sP2+JCWAfhemcCq55iimeGL3xLMQX04oOInLaqr6U870b1RzRLcUP+Cw8/hPgCX1
+# XxYBYc9awpZDwyODYdV12mFDM9EWZnR4IT0/Y+Hmohyigfyr8WQ1dFEU7+L5BSjk
+# s0mYm0ZwQepRPq5/tePdSogQNFcjnicpmAigtoCSSaqh6qF6bgWpM/hKzlQzH70C
+# 6Cr5qRDuz6wUDPy4jsHim+1whChjokSUmqwyqE0Zd6Xp/rmEEao=
 # SIG # End signature block
