@@ -214,10 +214,10 @@ async def dashboard(request, response):
 # Delete a single key
 request.session.delete("temp_data")
 
-# Clear all session data (logout)
+# End the session (logout)
 @post("/logout")
 async def logout(request, response):
-    request.session.clear()
+    request.session.destroy()
     return response.redirect("/login")
 ```
 

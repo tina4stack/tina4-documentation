@@ -2,7 +2,7 @@
 
 ## v3.13.173 (2026-12-21) - Security release
 
-Update to this one. It closes five holes, and two of them need no login.
+Update to this one. It closes six holes, and two of them need no login.
 
 **PHP: a template calls only the functions you gave it.** `{{ fmt(x) }}` used to call any PHP function whose name was in the render data. An app that passes request values into `render()` could be made to run a function of the visitor's choice. A string or an array from the data is never called now, and it can't hide a helper you registered with `addGlobal`.
 
@@ -12,6 +12,8 @@ Update to this one. It closes five holes, and two of them need no login.
 
 **Node: SQL Server logins are encrypted.** The adapter told the server it couldn't encrypt, so the password crossed the network in the open. Connections now use TLS by default. The server's certificate isn't checked unless you ask, and the log says so once per host.
 
+**All four: a logout can no longer be undone.** A request that was busy saving when another one logged out would write the deleted session back. The browser had dropped its cookie by then, but a stolen copy was signed in again. Now a save writes a session only while the store still holds it, on files, Redis, Valkey, Memcached, MongoDB and databases.
+
 **All four: a login guard must ask who, not only whether.** The guards in our own chapters let in any valid token, and the form token on a public page is one. Every example now checks for an identity. The built-in guards always did.
 
 Node's `RequestLogger` also escapes control characters, so a URL can't write its own log line, and `TINA4_SESSION_TTL=0` keeps a PHP session as documented.
@@ -19,6 +21,8 @@ Node's `RequestLogger` also escapes control characters, so a URL can't write its
 **Behaviour changes**
 
 - **Check your own login guards.** If you copied one from our docs, add the identity check: `is_identity_payload(payload)` in Python, `Auth::isIdentityPayload($payload)` in PHP, `Tina4::Auth.identity_payload?(payload)` in Ruby, `isIdentityPayload(payload)` in Node.
+- **Log out with `destroy()`, not `clear()`.** Some of our examples used `clear()`, which empties the session and leaves it alive.
+- Python, Ruby and Node: a session handler you wrote yourself works as before. Add `update(id, data, ttl)` to it, writing only a session that is still stored and returning whether it did, and a logout holds there too.
 - PHP: a function registered by name, `addGlobal('up', 'strtoupper')`, no longer runs. Register `strtoupper(...)` or a closure.
 - Ruby and Node: a limit or offset that isn't a whole number raises. A string of digits still works. Ruby GraphQL arguments declared as a hash are checked for type and for being required.
 - Node: add `?encrypt=false` for a SQL Server too old for TLS 1.2, or `?trustServerCertificate=false` to check its certificate.

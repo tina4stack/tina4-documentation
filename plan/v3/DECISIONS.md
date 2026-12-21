@@ -214,3 +214,4 @@ earlier files carry an inline note at the changed clause.
 | New / amendment | Changes | Predecessor keeps |
 | --- | --- | --- |
 | ADR-0113 point 4 amendment 2026-12-21 | Node's SQL Server connections are encrypted by default, certificate unchecked with one warning per host | every other default; `encrypt=false` and an explicit `trustServerCertificate` |
+| ADR-0087 consequences point 3 amendment 2026-12-21 | no save from any process brings an ended session back (`update` on every store) | between two saves the later one wins |

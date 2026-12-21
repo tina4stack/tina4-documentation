@@ -207,9 +207,9 @@ Router.get("/dashboard", async (req, res) => {
 // Delete a single key
 req.session.delete("temp_data");
 
-// Clear all session data (logout)
+// End the session (logout)
 Router.post("/logout", async (req, res) => {
-    req.session.clear();
+    req.session.destroy();
     return res.redirect("/login");
 });
 ```

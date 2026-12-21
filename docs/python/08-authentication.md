@@ -638,7 +638,7 @@ async def dashboard(request, response):
 @post("/logout")
 async def logout(request, response):
     # Clear all session data
-    request.session.clear()
+    request.session.destroy()
 
     return response.redirect("/login")
 ```
