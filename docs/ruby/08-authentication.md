@@ -73,6 +73,8 @@ payload = Tina4::Auth.valid_token(token)
 # Returns the payload hash if valid, nil if invalid or expired
 ```
 
+> **A valid token is not always a login.** The token `form_token()` puts in a page is signed with the same secret, and any visitor can read it, so `valid_token` accepts it too. When you write your own guard, let a request in only when `Tina4::Auth.identity_payload?(payload)` is true. The built-in guards, such as `secured` routes, already do this.
+
 `valid_token` returns the decoded payload on success, not a boolean. This lets you validate and read the token in one step. Returns `nil` if the token is invalid or expired.
 
 > **Legacy alias:** `Tina4::Auth.validate_token` works the same way.
@@ -316,7 +318,7 @@ def auth_middleware(request, response, next_handler)
   token = auth_header.sub("Bearer ", "")
 
   payload = Tina4::Auth.valid_token(token)
-  if payload.nil?
+  unless Tina4::Auth.identity_payload?(payload)
     return response.json({ error: "Invalid or expired token" }, 401)
   end
 
@@ -433,7 +435,7 @@ def require_role(role)
 
     token = auth_header.sub("Bearer ", "")
     payload = Tina4::Auth.valid_token(token)
-    if payload.nil?
+    unless Tina4::Auth.identity_payload?(payload)
       return response.json({ error: "Invalid or expired token" }, 401)
     end
 
@@ -525,8 +527,9 @@ In your route handler, check the token:
 
 ```ruby
 Tina4::Router.post("/profile/update") do |request, response|
-  # Validate CSRF token (form_token() renders a signed JWT, validated like any token)
-  unless Tina4::Auth.valid_token(request.body["_token"] || "")
+  # form_token() renders a signed token whose type is "form": a login token is not one
+  form = Tina4::Auth.valid_token(request.body["_token"] || "")
+  unless form && form["type"] == "form"
     next response.json({ error: "Invalid form token. Please refresh and try again." }, 403)
   end
 
@@ -670,7 +673,7 @@ def auth_middleware(request, response, next_handler)
   token = auth_header.sub("Bearer ", "")
 
   payload = Tina4::Auth.valid_token(token)
-  if payload.nil?
+  unless Tina4::Auth.identity_payload?(payload)
     return response.json({ error: "Invalid or expired token. Please login again." }, 401)
   end
 

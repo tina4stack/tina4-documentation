@@ -375,7 +375,7 @@ Here is a fully documented User API with all decorator features:
 ```python
 from tina4_python.core.router import get, post, put, delete, noauth, secured, middleware
 from tina4_python.swagger import description, tags, example, example_response
-from tina4_python.auth import Auth
+from tina4_python.auth import Auth, is_identity_payload
 from tina4_python.database.connection import Database
 
 
@@ -384,9 +384,10 @@ async def auth_middleware(request, response, next_handler):
     if not auth_header or not auth_header.startswith("Bearer "):
         return response.json({"error": "Authorization required"}, 401)
     token = auth_header[7:]
-    if not Auth.valid_token(token):
+    payload = Auth.valid_token(token)
+    if not is_identity_payload(payload):
         return response.json({"error": "Invalid or expired token"}, 401)
-    request.user = Auth.get_payload(token)
+    request.user = payload
     return await next_handler(request, response)
 
 
@@ -526,7 +527,7 @@ Update `src/routes/auth.py` with Swagger decorators (showing the decorator addit
 ```python
 from tina4_python.core.router import get, post, put, noauth, middleware
 from tina4_python.swagger import description, tags, example, example_response
-from tina4_python.auth import Auth
+from tina4_python.auth import Auth, is_identity_payload
 from tina4_python.database.connection import Database
 
 
@@ -535,9 +536,10 @@ async def auth_middleware(request, response, next_handler):
     if not auth_header or not auth_header.startswith("Bearer "):
         return response.json({"error": "Authorization required"}, 401)
     token = auth_header[7:]
-    if not Auth.valid_token(token):
+    payload = Auth.valid_token(token)
+    if not is_identity_payload(payload):
         return response.json({"error": "Invalid or expired token"}, 401)
-    request.user = Auth.get_payload(token)
+    request.user = payload
     return await next_handler(request, response)
 
 

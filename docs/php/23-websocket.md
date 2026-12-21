@@ -240,7 +240,7 @@ Router::websocket("/ws/secure", function ($connection, $data, $event) {
     if ($event === "open") {
         // Reject unauthenticated connections
         $token = $connection->params["token"] ?? "";
-        if (!Auth::validToken($token)) {
+        if (!Auth::isIdentityPayload(Auth::validToken($token))) {
             $connection->send(json_encode([
                 "type" => "error",
                 "message" => "Invalid token"

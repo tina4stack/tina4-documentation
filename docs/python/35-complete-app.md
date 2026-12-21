@@ -333,7 +333,7 @@ Authentication works. Save the token for the next steps.
 Create `src/middleware/auth.py`:
 
 ```python
-from tina4_python.auth import Auth
+from tina4_python.auth import Auth, is_identity_payload
 
 async def auth_middleware(request, response, next_handler):
     auth_header = request.headers.get("Authorization", "")
@@ -344,7 +344,7 @@ async def auth_middleware(request, response, next_handler):
     token = auth_header.replace("Bearer ", "")
 
     payload = Auth.valid_token(token)
-    if payload is None:
+    if not is_identity_payload(payload):
         return response({"error": "Invalid or expired token"}, 401)
 
     request.user = payload

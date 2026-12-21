@@ -710,7 +710,7 @@ class JwtAuthMiddleware {
         const secret = process.env.TINA4_SECRET;
         const payload = Auth.validToken(token, secret);
 
-        if (!payload) {
+        if (!Auth.isIdentityPayload(payload)) {
             res(JSON.stringify({ error: "Invalid or expired token" }), 401);
             return [req, res];
         }
@@ -909,7 +909,7 @@ async function authMiddleware(req, res, next) {
     const secret = process.env.TINA4_SECRET;
     const payload = Auth.validToken(token, secret);
 
-    if (!payload) {
+    if (!Auth.isIdentityPayload(payload)) {
         res({ error: "Invalid or expired token" }, 401);
         return;
     }
@@ -1215,13 +1215,13 @@ For a file-discovered `get.ts` route that has no `.secure()` hook, verify the to
 
 ```typescript
 // src/routes/api/admin/users/get.ts
-import { validToken } from "tina4-nodejs";
+import { validToken, isIdentityPayload } from "tina4-nodejs";
 import type { Tina4Request, Tina4Response } from "tina4-nodejs";
 
 export default async function (req: Tina4Request, res: Tina4Response) {
     const auth = req.headers.authorization ?? "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-    if (!validToken(token)) {
+    if (!isIdentityPayload(validToken(token))) {
         return res.status(401).json({ error: "Authentication required" });
     }
     return res.json({ users: [] });

@@ -207,9 +207,9 @@ Router.get("/dashboard", async (req, res) => {
 // Delete a single key
 req.session.delete("temp_data");
 
-// Clear all session data (logout)
+// End the session (logout)
 Router.post("/logout", async (req, res) => {
-    req.session.clear();
+    req.session.destroy();
     return res.redirect("/login");
 });
 ```
@@ -478,8 +478,8 @@ async function rememberMeMiddleware(req, res, nextHandler) {
     if (!req.session.get("logged_in")) {
         const rememberToken = req.cookies.remember_token;
 
-        if (rememberToken && Auth.validToken(rememberToken)) {
-            const payload = Auth.getPayload(rememberToken);
+        const payload = rememberToken ? Auth.validToken(rememberToken) : null;
+        if (Auth.isIdentityPayload(payload)) {
             const db = new Database();
             const user = await db.fetchOne(
                 "SELECT id, name FROM users WHERE id = ?",

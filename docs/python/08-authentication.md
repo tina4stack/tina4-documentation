@@ -71,6 +71,8 @@ payload = Auth.valid_token(token)
 
 `valid_token()` returns the decoded payload on success, not a boolean. This lets you validate and read the token in one step. Returns `None` if the token is invalid or expired.
 
+> **A valid token is not always a login.** The token `form_token()` puts in a page is signed with the same secret, and any visitor can read it, so `valid_token()` accepts it too. When you write your own guard, let a request in only when `is_identity_payload(payload)` is true. The built-in guards, such as `secured` routes, already do this.
+
 ### Reading the Payload
 
 ```python
@@ -302,7 +304,7 @@ The key opens every secured route, but it says only that the caller holds your d
 Create a reusable auth middleware:
 
 ```python
-from tina4_python.auth import Auth
+from tina4_python.auth import Auth, is_identity_payload
 
 async def auth_middleware(request, response, next_handler):
     auth_header = request.headers.get("Authorization", "")
@@ -313,7 +315,7 @@ async def auth_middleware(request, response, next_handler):
     token = auth_header[7:]  # Remove "Bearer " prefix
 
     payload = Auth.valid_token(token)
-    if payload is None:
+    if not is_identity_payload(payload):
         return response.json({"error": "Invalid or expired token"}, 401)
 
     request.user = payload  # Attach user data to the request
@@ -429,7 +431,7 @@ async def me(request, response):
 Combine auth middleware with role checks:
 
 ```python
-from tina4_python.auth import Auth
+from tina4_python.auth import Auth, is_identity_payload
 
 def require_role(role):
     async def role_middleware(request, response, next_handler):
@@ -439,7 +441,7 @@ def require_role(role):
 
         token = auth_header[7:]
         payload = Auth.valid_token(token)
-        if payload is None:
+        if not is_identity_payload(payload):
             return response.json({"error": "Invalid or expired token"}, 401)
 
         if payload.get("role") != role:
@@ -636,7 +638,7 @@ async def dashboard(request, response):
 @post("/logout")
 async def logout(request, response):
     # Clear all session data
-    request.session.clear()
+    request.session.destroy()
 
     return response.redirect("/login")
 ```
@@ -740,7 +742,7 @@ Create `src/routes/auth.py`:
 
 ```python
 from tina4_python.core.router import get, post, put, noauth, middleware
-from tina4_python.auth import Auth, get_token
+from tina4_python.auth import Auth, get_token, is_identity_payload
 from tina4_python.database.connection import Database
 
 
@@ -753,7 +755,7 @@ async def auth_middleware(request, response, next_handler):
     token = auth_header[7:]
 
     payload = Auth.valid_token(token)
-    if payload is None:
+    if not is_identity_payload(payload):
         return response.json({"error": "Invalid or expired token. Please login again."}, 401)
 
     request.user = payload

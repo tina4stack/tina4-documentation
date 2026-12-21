@@ -507,7 +507,7 @@ async def add_security_headers(request, response, next_handler):
 This class-based middleware verifies JWT tokens on protected routes. It uses the `before_*` / `after_*` convention.
 
 ```python
-from tina4_python.auth import Auth
+from tina4_python.auth import Auth, is_identity_payload
 
 class JwtAuthMiddleware:
     @staticmethod
@@ -520,7 +520,7 @@ class JwtAuthMiddleware:
         token = auth_header[7:]
         payload = Auth.valid_token(token)
 
-        if payload is None:
+        if not is_identity_payload(payload):
             return request, response({"error": "Invalid or expired token"}, 401)
 
         # Attach the decoded payload to the request
@@ -669,7 +669,7 @@ Create `src/routes/api_keys.py`:
 
 ```python
 from tina4_python.core.router import get, post, delete as delete_route, middleware
-from tina4_python.auth import Auth
+from tina4_python.auth import Auth, is_identity_payload
 from tina4_python.database.connection import Database
 from datetime import datetime
 import secrets
@@ -681,10 +681,11 @@ async def auth_middleware(request, response, next_handler):
         return response.json({"error": "Authorization required"}, 401)
 
     token = auth_header[7:]
-    if not Auth.valid_token(token):
+    payload = Auth.valid_token(token)
+    if not is_identity_payload(payload):
         return response.json({"error": "Invalid or expired token"}, 401)
 
-    request.user = Auth.get_payload(token)
+    request.user = payload
     return await next_handler(request, response)
 
 

@@ -314,11 +314,13 @@ async def status_handler(connection, event, data):
 Use `connection.close()` to close the connection from the server side:
 
 ```python
+from tina4_python.auth import is_identity_payload
+
 @websocket("/ws/secure")
 async def secure_handler(connection, event, data):
     if event == "open":
         token = connection.params.get("token")
-        if not token or not valid_token(token):
+        if not token or not is_identity_payload(valid_token(token)):
             await connection.send_json({"error": "Unauthorized"})
             await connection.close()
             return

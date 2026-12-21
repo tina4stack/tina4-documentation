@@ -227,7 +227,7 @@ Without `@noauth()`, an unauthenticated POST returns `{"error":"Unauthorized","m
 
 ```python
 from tina4_python import get, post, noauth, secured
-from tina4_python.auth import Auth
+from tina4_python.auth import Auth, is_identity_payload
 
 @post("/login")
 @noauth()
@@ -244,7 +244,7 @@ async def secret(request, response):
 async def verify(request, response):
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     payload = Auth.valid_token(token)
-    return response({"valid": payload is not None})
+    return response({"valid": is_identity_payload(payload)})
 ```
 
 Guard a route by role or permission with `role()` and `can()`. Both read the verified `roles` and `permissions` claims from the signed token. A missing token returns 401, a valid token without the role or permission returns 403. A guard keeps working on a route that is also marked `@noauth()`.

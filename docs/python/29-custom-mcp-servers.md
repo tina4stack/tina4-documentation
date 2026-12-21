@@ -157,10 +157,12 @@ def register_mcp():
 Or check the bearer token inside individual tools:
 
 ```python
+from tina4_python.auth import is_identity_payload
+
 @mcp_tool("sensitive_data", description="Access restricted data", server=mcp)
 def sensitive_data(token: str):
     payload = Auth.valid_token_static(token)
-    if not payload:
+    if not is_identity_payload(payload):
         return {"error": "Unauthorized"}
     return db.fetch("SELECT * FROM sensitive_table").to_array()
 ```

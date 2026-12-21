@@ -1,5 +1,39 @@
 # Release Notes
 
+## v3.13.173 (2026-12-21) - Security release
+
+Update to this one. It closes seven holes, and three of them need no login.
+
+**Python, Ruby and Node: what a block prints is text, never template code.** This is the one to update for. Every block of a template with `{% extends %}` was rendered, pasted into the layout, and the whole page was rendered again. Somebody who put `{{ ... }}` in their display name had it run as part of your template. In Python that could reach the operating system. A block is rendered once now and its output is left alone. PHP was never affected. Python's templates also refuse names such as `__globals__` on any object now, as Node already did.
+
+**PHP: a template calls only the functions you gave it.** `{{ fmt(x) }}` used to call any PHP function whose name was in the render data. An app that passes request values into `render()` could be made to run a function of the visitor's choice. A string or an array from the data is never called now, and it can't hide a helper you registered with `addGlobal`.
+
+**Ruby and Node: `limit` and `offset` are whole numbers, or nothing runs.** Both were written into the SQL as given. In Ruby a GraphQL list query built by `from_orm` carried them straight from the visitor, without signing in. In Node an app that passed a query-string value to `Model.cached`, `hasMany` or a server database had the same problem. Ruby's GraphQL now checks the type of every argument too.
+
+**Mail refuses a line break in a field.** An address, a header, the reply-to, the subject, the from name or an attachment name with a line break could add headers or recipients, or send a whole message of its own. PHP, Ruby and Node were affected. Python's standard library already refused them; all four now follow one rule and give one message. A header value may still be folded.
+
+**Node: SQL Server logins are encrypted.** The adapter told the server it couldn't encrypt, so the password crossed the network in the open. Connections now use TLS by default. The server's certificate isn't checked unless you ask, and the log says so once per host.
+
+**All four: a logout can no longer be undone.** A request that was busy saving when another one logged out would write the deleted session back. The browser had dropped its cookie by then, but a stolen copy was signed in again. Now a save writes a session only while the store still holds it, on files, Redis, Valkey, Memcached, MongoDB and databases.
+
+**All four: a login guard must ask who, not only whether.** The guards in our own chapters let in any valid token, and the form token on a public page is one. Every example now checks for an identity. The built-in guards always did.
+
+Two template fixes came with it. In Python, Ruby and Node a block inside a `{% live %}` region refreshes with fresh data. In PHP a child's block replaces the layout's inside `{% spaceless %}`, `{% autoescape %}`, `{% cache %}` and `{% live %}` too, where it was ignored.
+
+Node's `RequestLogger` also escapes control characters, so a URL can't write its own log line, and `TINA4_SESSION_TTL=0` keeps a PHP session as documented.
+
+**Behaviour changes**
+
+- **Check your own login guards.** If you copied one from our docs, add the identity check: `is_identity_payload(payload)` in Python, `Auth::isIdentityPayload($payload)` in PHP, `Tina4::Auth.identity_payload?(payload)` in Ruby, `isIdentityPayload(payload)` in Node.
+- Python, Ruby and Node: template code in your data prints as text inside a block, as it always did outside one.
+- **Log out with `destroy()`, not `clear()`.** Some of our examples used `clear()`, which empties the session and leaves it alive.
+- Python, Ruby and Node: a session handler you wrote yourself works as before. Add `update(id, data, ttl)` to it, writing only a session that is still stored and returning whether it did, and a logout holds there too.
+- PHP: a function registered by name, `addGlobal('up', 'strtoupper')`, no longer runs. Register `strtoupper(...)` or a closure.
+- Ruby and Node: a limit or offset that isn't a whole number raises. A string of digits still works. Ruby GraphQL arguments declared as a hash are checked for type and for being required.
+- Node: add `?encrypt=false` for a SQL Server too old for TLS 1.2, or `?trustServerCertificate=false` to check its certificate.
+
+Thank you to M1gael and justin-k-bruce, who reported five of these privately and sent fixes for four.
+
 ## v3.13.172 (2026-12-18) - After hooks forgiven, guards that don't guard refused
 
 Every framework moves to 3.13.172. If 3.13.171 turned your pages into a 500, this is the fix. PHP apps on the built-in server should take it for the security fix too.

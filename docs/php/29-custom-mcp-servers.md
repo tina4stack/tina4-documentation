@@ -194,7 +194,7 @@ public function sensitiveData(string $token): array
 {
     global $db;
     $payload = Auth::validToken($token);
-    if (!$payload) {
+    if (!Auth::isIdentityPayload($payload)) {
         return ["error" => "Unauthorized"];
     }
     return $db->fetch("SELECT * FROM sensitive_table")->toArray();

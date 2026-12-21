@@ -264,7 +264,7 @@ use Tina4\Auth;
 Router::get("/events", function (Request $request, Response $response) {
     $token = $request->query["token"] ?? "";
     $payload = Auth::validToken($token);
-    if (!$payload) {
+    if (!Auth::isIdentityPayload($payload)) {
         return $response->json(["error" => "Unauthorized"], 401);
     }
 
