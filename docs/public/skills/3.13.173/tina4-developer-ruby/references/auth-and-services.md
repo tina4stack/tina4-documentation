@@ -188,7 +188,7 @@ Tina4.get "/dashboard" do |request, response|
 end
 
 Tina4.get "/logout" do |request, response|
-  request.session.clear
+  request.session.destroy
   response.redirect("/")
 end
 ```
