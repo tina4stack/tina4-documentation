@@ -281,8 +281,8 @@ Tina4::Router.get("/api/posts") do |request, response|
   auth_header = request.headers["Authorization"] || ""
   if auth_header.start_with?("Bearer ")
     token = auth_header.sub("Bearer ", "")
-    if Tina4::Auth.valid_token(token)
-      payload = Tina4::Auth.get_payload(token)
+    payload = Tina4::Auth.valid_token(token)
+    if Tina4::Auth.identity_payload?(payload)
       user_id = payload["user_id"]
     end
   end

@@ -210,11 +210,12 @@ def auth_middleware(request, response, next_handler)
 
   token = auth_header.sub("Bearer ", "")
 
-  unless Tina4::Auth.valid_token(token)
+  payload = Tina4::Auth.valid_token(token)
+  unless Tina4::Auth.identity_payload?(payload)
     return response.json({ error: "Invalid or expired token" }, 401)
   end
 
-  request.user = Tina4::Auth.get_payload(token)
+  request.user = payload
   next_handler.call(request, response)
 end
 ```

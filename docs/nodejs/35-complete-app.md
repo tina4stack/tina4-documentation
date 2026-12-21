@@ -246,7 +246,7 @@ export function authMiddleware(req, res, next) {
 
     const secret = process.env.TINA4_SECRET;
     const payload = Auth.validToken(token, secret);
-    if (payload === null) {
+    if (!Auth.isIdentityPayload(payload)) {
         res({ error: "Invalid or expired token" }, 401);
         return;
     }

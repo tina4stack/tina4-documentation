@@ -467,7 +467,7 @@ schema.add_query("me", type: "User") do |root, args, ctx|
   token = request.headers["Authorization"].sub("Bearer ", "")
   payload = Tina4::Auth.valid_token(token)
 
-  raise "Invalid token" if payload.nil?
+  raise "Invalid token" unless Tina4::Auth.identity_payload?(payload)
 
   db = Tina4.database
   db.fetch_one("SELECT id, name, email, role FROM users WHERE id = ?", [payload["user_id"]])

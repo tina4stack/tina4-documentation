@@ -327,7 +327,7 @@ Use `connection.close()` to close the connection from the server side:
 Router.websocket("/ws/secure", (connection, event, data) => {
     if (event === "open") {
         const token = connection.params.token;
-        if (!token || !validToken(token)) {
+        if (!token || !isIdentityPayload(validToken(token))) {
             connection.sendJson({ error: "Unauthorized" });
             connection.close();
             return;

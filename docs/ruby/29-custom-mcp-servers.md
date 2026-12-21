@@ -164,7 +164,7 @@ mcp.register_routes
 # Require a valid bearer token on every request under the MCP path
 Tina4::Middleware.before("#{mcp.path}/*") do |request, response|
   token = request.headers["Authorization"].to_s.sub(/^Bearer /, "")
-  unless Tina4::Auth.valid_token(token)
+  unless Tina4::Auth.identity_payload?(Tina4::Auth.valid_token(token))
     response.json({ error: "Unauthorized" }, 401)
   end
 end
@@ -176,7 +176,7 @@ Or check the bearer token inside individual tools:
 Tina4.mcp_tool("sensitive_data", description: "Access restricted data", server: mcp,
   params: [{ name: "token", type: "string" }]) do |args|
   payload = Tina4::Auth.valid_token(args["token"])
-  unless payload
+  unless Tina4::Auth.identity_payload?(payload)
     next { error: "Unauthorized" }
   end
   db.fetch("SELECT * FROM sensitive_table").to_a

@@ -470,12 +470,13 @@ class JwtAuthMiddleware
 
         $token = substr($authHeader, 7);
 
-        if (!Auth::validToken($token)) {
+        $payload = Auth::validToken($token);
+        if (!Auth::isIdentityPayload($payload)) {
             $response->status(401);
             return [$request, $response->json(["error" => "Invalid or expired token"])];
         }
 
-        $request->user = Auth::getPayload($token);
+        $request->user = $payload;
         return [$request, $response];
     }
 }
@@ -772,8 +773,9 @@ function attachUser($request, $response) {
 
     if (!empty($authHeader) && str_starts_with($authHeader, "Bearer ")) {
         $token = substr($authHeader, 7);
-        if (Auth::validToken($token)) {
-            $request->user = Auth::getPayload($token);
+        $payload = Auth::validToken($token);
+        if (Auth::isIdentityPayload($payload)) {
+            $request->user = $payload;
         }
     }
 

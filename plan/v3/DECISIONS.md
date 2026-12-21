@@ -208,3 +208,9 @@ earlier files carry an inline note at the changed clause.
 | --- | --- | --- |
 | ADR-0045 amendment 2026-12-18 | the after table accepts the framework's own pair again: keeps the response, warns once per hook | every other row; a pair carrying another object is a protocol error |
 | ADR-0123 | a middleware class without a hook stops the boot; one attached later refuses its requests | hook discovery by name; PHP's rule for a name that resolves to no class |
+
+### 3.13.173 owner decisions (2026-12-21)
+
+| New / amendment | Changes | Predecessor keeps |
+| --- | --- | --- |
+| ADR-0113 point 4 amendment 2026-12-21 | Node's SQL Server connections are encrypted by default, certificate unchecked with one warning per host | every other default; `encrypt=false` and an explicit `trustServerCertificate` |

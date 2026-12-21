@@ -324,7 +324,7 @@ class JwtAuthMiddleware
       token = auth_header[7..]
       payload = Tina4::Auth.valid_token(token)
 
-      if payload.nil?
+      unless Tina4::Auth.identity_payload?(payload)
         response.json({ error: "Invalid or expired token" }, 401)
         return [request, response]
       end

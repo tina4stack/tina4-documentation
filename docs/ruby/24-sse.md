@@ -251,11 +251,13 @@ const source = new EventSource(`/events?token=${token}`);
 On the server:
 
 ```python
+from tina4_python.auth import is_identity_payload
+
 @get("/events")
 async def secure_events(request, response):
     token = request.query.get("token")
     payload = Auth.valid_token(token)
-    if not payload:
+    if not is_identity_payload(payload):
         return response({"error": "Unauthorized"}, 401)
 
     async def generate():

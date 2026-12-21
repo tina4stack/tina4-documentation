@@ -417,12 +417,14 @@ async def login_form(request, response):
 Then, on every page load, check for the remember token if the session has expired:
 
 ```python
+from tina4_python.auth import is_identity_payload
+
 async def remember_me_middleware(request, response, next_handler):
     if not request.session.get("logged_in"):
         remember_token = request.cookies.get("remember_token")
 
-        if remember_token and Auth.valid_token(remember_token):
-            payload = Auth.get_payload(remember_token)
+        payload = Auth.valid_token(remember_token) if remember_token else None
+        if is_identity_payload(payload):
             db = Database()
             user = db.fetch_one(
                 "SELECT id, name FROM users WHERE id = ?",

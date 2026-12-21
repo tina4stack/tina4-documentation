@@ -178,7 +178,7 @@ import { Auth } from "tina4-nodejs";
 mcp.registerTool("sensitive_data",
   (args) => {
     const payload = Auth.validToken(args.token as string, secret);
-    if (!payload) return { error: "Unauthorized" };
+    if (!Auth.isIdentityPayload(payload)) return { error: "Unauthorized" };
     return db.fetch("SELECT * FROM sensitive_table");
   },
   "Access restricted data",

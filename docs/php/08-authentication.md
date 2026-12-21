@@ -65,6 +65,8 @@ $payload = Auth::validToken($token, $secret);
 
 `validToken()` returns the decoded payload on success, not a boolean. This lets you validate and read the token in one step. Returns `null` if the token is invalid or expired.
 
+> **A valid token is not always a login.** The token `form_token()` puts in a page is signed with the same secret, and any visitor can read it, so `validToken()` accepts it too. When you write your own guard, let a request in only when `Auth::isIdentityPayload($payload)` is true. The built-in guards, such as `secured` routes, already do this.
+
 ### Reading the Payload
 
 ```php
@@ -317,7 +319,7 @@ function authMiddleware($request, $response, $next) {
     $token = substr($authHeader, 7); // Remove "Bearer " prefix
 
     $payload = Auth::validToken($token);
-    if ($payload === null) {
+    if (!Auth::isIdentityPayload($payload)) {
         return $response->json(["error" => "Invalid or expired token"], 401);
     }
 
@@ -446,7 +448,7 @@ function requireRole($role) {
 
         $token = substr($authHeader, 7);
         $payload = Auth::validToken($token);
-        if ($payload === null) {
+        if (!Auth::isIdentityPayload($payload)) {
             return $response->json(["error" => "Invalid or expired token"], 401);
         }
 
@@ -758,7 +760,7 @@ function authMiddleware($request, $response, $next) {
     $token = substr($authHeader, 7);
 
     $payload = Auth::validToken($token);
-    if ($payload === null) {
+    if (!Auth::isIdentityPayload($payload)) {
         return $response->json(["error" => "Invalid or expired token. Please login again."], 401);
     }
 
