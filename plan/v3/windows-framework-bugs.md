@@ -81,7 +81,7 @@ or corrected that reading (Python's bug 2 is live, not latent; PHP has bug 7).
 - [x] seedDir error handling differs: Python and Node swallow a failing seed file,
       Ruby logs it and `tina4ruby seed` exits 0, PHP throws. Decided in ADR-0108
       (tina4-documentation#220): fail loud, stop at the first failing file, CLI
-      exits 1. Implementation is owed in all four as its own task.
+      exits 1. Implemented in all four in 3.13.166.
 
 ## Commits
 
