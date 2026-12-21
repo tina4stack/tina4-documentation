@@ -97,7 +97,7 @@ No signup, no plugin. [llms.txt](/llms.txt) is a bootstrap protocol written for 
 
 ## What's new
 
-**v3.13.173 (2026-12-21)** - Security release: PHP templates call only what you gave them, limits and offsets are whole numbers in Ruby and Node, mail refuses line breaks, Node encrypts SQL Server logins, a logout can no longer be undone, and every login guard in the docs checks for an identity. [full notes](/python/36-releases.md)
+**v3.13.173 (2026-12-21)** - Security release: text printed in a template block can no longer run as template code, PHP templates call only what you gave them, limits and offsets are whole numbers in Ruby and Node, mail refuses line breaks, Node encrypts SQL Server logins, a logout can no longer be undone, and every login guard in the docs checks for an identity. [full notes](/python/36-releases.md)
 
 **v3.13.172 (2026-12-18)** - An after hook may return the request and response pair again, a middleware class without a hook stops the boot instead of guarding nothing, and PHP's built-in server keeps request headers out of the proxy setting. [full notes](/python/36-releases.md)
 
