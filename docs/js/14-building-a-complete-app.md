@@ -856,7 +856,7 @@ This dashboard uses every module in the framework:
 
 Every module. One application. Deployable as-is.
 
-The entire frontend -- framework, components, routes, state management, everything -- ships under 10KB gzipped. Try building this dashboard with React, Vue, or Angular. Count the packages. Measure the bundle.
+The entire frontend -- framework, components, routes, state management, everything -- ships as one bundle; the framework's part of it is about 9 KB gzipped with every module in. Try building this dashboard with React, Vue, or Angular. Count the packages. Measure the bundle.
 
 ---
 

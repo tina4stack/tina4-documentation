@@ -363,7 +363,7 @@ const view = html`
 Import only what you need:
 
 ```typescript
-import { sse } from 'tina4js/sse';  // 1.30 KB gzip
+import { sse } from 'tina4js/sse';  // adds about 1.6 KB gzip on top of the core
 ```
 
 ---
