@@ -50,13 +50,15 @@ Ruby on Windows (RubyInstaller links libmariadb, MariaDB Connector/C) is not ver
 - tina4stack/tina4-python#442
 - tina4stack/tina4-php#504 (guard test), tina4stack/tina4-php#505 (transport)
 - tina4stack/tina4-ruby#270
-- this plan and the lab recipe: tina4stack/tina4-documentation (lab/mysql-notls)
+- this plan and the lab recipe: tina4stack/tina4-documentation#284
 
 ## Commits
 - tina4-nodejs `59b813c9` orm: raise mysql2 floor to 3.26 and use TLS when MySQL offers it
 - tina4-nodejs `61dc42d1` session: encrypt the SQL Server session store's connection
+- tina4-nodejs `686aedde` test: reference mssqlTls.ts from the SQL Server session test
 - tina4-python `ee54801c` database: guard MySQL parameters under NO_BACKSLASH_ESCAPES
 - tina4-python `fda1f508` database: pin the MySQL transport and register mysql-notls in the gate
+- tina4-python `79647ea6` ci: find the MySQL service container apart from mysql-notls
 - tina4-php `c9e92192` database: guard MySQL parameters under NO_BACKSLASH_ESCAPES
 - tina4-php `56906c81` database: connect to MySQL over TLS when offered
 - tina4-ruby `a0bc25a` database: guard MySQL parameters under NO_BACKSLASH_ESCAPES
