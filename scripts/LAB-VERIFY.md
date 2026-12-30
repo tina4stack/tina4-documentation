@@ -119,6 +119,35 @@ pre-existing same-keys index, so this is belt and braces.)
 `localhost`, ignoring the port, and the lab MySQL is a TCP-only container with no
 socket. The recipe exports `TINA4_TEST_MYSQL_HOST=127.0.0.1` to force TCP.
 
+### A second MySQL 8 without TLS
+
+The MySQL transport tests in all four frameworks need a server that offers no
+TLS. On it, a `mysql_native_password` account must still connect in plaintext,
+and a `caching_sha2_password` login must be refused, because finishing it would
+mean fetching the server's RSA key over plaintext. Python's mysql-connector
+refuses that login, and the other three were brought into line with it.
+
+The recipe starts `tina4-lab-mysql-notls` (`mysql:8 --tls-version=
+--mysql-native-password=ON`, `--restart unless-stopped`) on 127.0.0.1:3307. It
+creates two accounts, and `load_env` exports their URLs:
+
+| Account | Plugin | Variable |
+| --- | --- | --- |
+| `tina4native` | `mysql_native_password` | `TINA4_TEST_MYSQL_NOTLS_URL` |
+| `tina4sha2` | `caching_sha2_password` | `TINA4_TEST_MYSQL_NOTLS_SHA2_URL` |
+
+`tina4sha2` must never have logged in. Once a client finishes a full
+`caching_sha2_password` login, the server caches it, and later logins skip the
+RSA step until `FLUSH PRIVILEGES` or a restart. An old driver or a mutation proof
+can do that, and the refusal case would then pass for the wrong reason. So the
+recipe runs `FLUSH PRIVILEGES` on this container every time; it touches nothing
+else. A running container is left alone.
+
+Readiness is a TCP ping: the image's first-run temporary server listens on the
+socket only. The accounts are created over the socket, which MySQL treats as a
+secure transport. The require-services gate knows the `mysql-notls` tag in all
+four frameworks, so with the URLs exported the tests run rather than skip.
+
 ### PHP: grpc and openswoole are fork-hostile
 
 Neither is a tina4-php dependency; they were added to the lab PHP for other work.

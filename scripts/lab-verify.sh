@@ -105,7 +105,56 @@ PY
   # 4. TLS + AUTH MAIL SERVERS for the Messenger transport specs.
   provision_mail_tls
 
+  # 5. A SECOND MySQL 8 WITH TLS OFF for the MySQL transport tests (all four).
+  provision_mysql_notls
+
   log "services ready"
+}
+
+# A second MySQL 8 with TLS switched off, for the MySQL transport tests in all
+# four frameworks (tina4-nodejs test/mysqlNoBackslashEscapes.test.ts, tina4-php
+# tests/MySQLTransportTest.php, tina4-python tests/test_mysql_transport.py,
+# tina4-ruby spec/mysql_transport_spec.rb): a server without TLS must still
+# connect in plaintext, and a caching_sha2_password login must be refused rather
+# than sent under an RSA key fetched in plaintext.
+#
+#   tina4native  mysql_native_password (no RSA step)  -> TINA4_TEST_MYSQL_NOTLS_URL
+#   tina4sha2    caching_sha2_password, never logged in -> TINA4_TEST_MYSQL_NOTLS_SHA2_URL
+#
+# The container is left alone when it is running. FLUSH PRIVILEGES runs every
+# time: it empties the server's caching_sha2 cache, so a login that once
+# succeeded (an old driver, a mutation proof) cannot leave tina4sha2 warm and
+# turn the refusal case green for the wrong reason. It touches only this
+# container. Readiness is a TCP ping, because the image's first-run temporary
+# server listens on the socket only; the users are created over the socket,
+# which MySQL treats as a secure transport.
+MYSQL_NOTLS_CONTAINER="tina4-lab-mysql-notls"
+MYSQL_NOTLS_PORT=3307
+provision_mysql_notls() {
+  if [ "$(docker inspect -f '{{.State.Running}}' "$MYSQL_NOTLS_CONTAINER" 2>/dev/null)" != "true" ]; then
+    docker rm -f "$MYSQL_NOTLS_CONTAINER" >/dev/null 2>&1
+    docker run -d --name "$MYSQL_NOTLS_CONTAINER" --restart unless-stopped \
+      -p 127.0.0.1:$MYSQL_NOTLS_PORT:3306 \
+      -e MYSQL_ROOT_PASSWORD=tina4 -e MYSQL_DATABASE=tina4_test \
+      mysql:8 --tls-version= --mysql-native-password=ON >/dev/null
+    echo "  MySQL (no TLS): started $MYSQL_NOTLS_CONTAINER on :$MYSQL_NOTLS_PORT"
+  fi
+  local i
+  for i in $(seq 1 90); do
+    docker exec "$MYSQL_NOTLS_CONTAINER" mysqladmin ping -h 127.0.0.1 --silent 2>/dev/null && break
+    sleep 2
+  done
+  if ! docker exec "$MYSQL_NOTLS_CONTAINER" mysqladmin ping -h 127.0.0.1 --silent 2>/dev/null; then
+    echo "  MySQL (no TLS): WARNING - not ready on :$MYSQL_NOTLS_PORT (transport tests will fail)"
+    return 0
+  fi
+  docker exec "$MYSQL_NOTLS_CONTAINER" mysql -uroot -ptina4 -e "
+    CREATE USER IF NOT EXISTS 'tina4native'@'%' IDENTIFIED WITH mysql_native_password BY 'tina4';
+    GRANT ALL ON tina4_test.* TO 'tina4native'@'%';
+    CREATE USER IF NOT EXISTS 'tina4sha2'@'%' IDENTIFIED WITH caching_sha2_password BY 'tina4';
+    GRANT ALL ON tina4_test.* TO 'tina4sha2'@'%';
+    FLUSH PRIVILEGES;" 2>/dev/null
+  echo "  MySQL (no TLS): ready on :$MYSQL_NOTLS_PORT, caching_sha2 cache flushed"
 }
 
 # The TLS + AUTH mail servers the Messenger transport specs drive, ported from
@@ -209,6 +258,9 @@ load_env() {
   # mysql2/libmysqlclient uses a UNIX socket for host "localhost"; the lab MySQL is
   # a TCP-only container. 127.0.0.1 forces TCP (Ruby's driver + spec also handle it).
   export TINA4_TEST_MYSQL_HOST="127.0.0.1"
+  # The no-TLS MySQL from provision_mysql_notls (accounts fixed there).
+  export TINA4_TEST_MYSQL_NOTLS_URL="mysql://tina4native:tina4@127.0.0.1:$MYSQL_NOTLS_PORT/tina4_test"
+  export TINA4_TEST_MYSQL_NOTLS_SHA2_URL="mysql://tina4sha2:tina4@127.0.0.1:$MYSQL_NOTLS_PORT/tina4_test"
   # The TLS mail servers from provision_mail_tls (ports + account are fixed by the specs).
   export TINA4_TEST_MAIL_TLS_HOST="127.0.0.1"
   export TINA4_TEST_MAIL_TLS_CA_FILE="$MAIL_DIR/certs/ca.crt"
