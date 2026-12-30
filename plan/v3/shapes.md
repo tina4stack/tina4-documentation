@@ -103,6 +103,8 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 3. **Whole numbers:** the conversion table is strict - a whole JSON number, or plain decimal digits with an optional sign; `1.5`, `true`, `"0x1A"`, `"1_000"` and `"1e3"` are refused. `Validator.integer` is aligned to the same table in all four in 3.13.175. Python is not the tiebreaker here: it accepts `1.5`, and copying it would copy a defect.
 4. **PHP declares a shape with a `$fields` array,** as its ORM already allows, not typed properties.
 5. **Order:** after 3.13.174 ships the security fixes; the ADR and the fixture first, Python as the reference, then PHP, Ruby and Node.js against the same fixture. `ListField` and the nested-shape field live in the shapes module, not the ORM (the non-goals keep the ORM unchanged).
+6. **Yes/no takes `"on"`** as true, the text a ticked HTML checkbox with no value sends. `"off"`, `"yes"` and `"no"` stay refused (SHP-18, SHP-25).
+7. **Empty text from a form is a field left out** on a whole-number, number or date field: its default or null, and "is required" when it's required (SHP-26, SHP-27). Shapes only: `Validator.integer` still refuses `""`.
 
 ## Commits
 - docs `7b0ad31c`  plan: shapes - ADR-0124, spec 143 and the contract fixture (#287)
