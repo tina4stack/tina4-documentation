@@ -4,7 +4,7 @@
 
 Origin: owner request 2026-12-30 - checking types on outside data, in all four frameworks, as an optional module.
 Governing decisions: ADR-0004 (parity), ADR-0067 (no runtime dependencies). Builds on feature 19, `validation_contract.json`.
-The feature number, the spec (`specs/NNN-shapes.md`) and the ADR are given when work starts; the fixture comes before any code.
+Feature 143. ADR: [ADR-0124](decisions/ADR-0124.md) (Proposed, for 3.13.175). Spec: [`specs/143-shapes.md`](specs/143-shapes.md). Fixture: [`fixtures/shapes_contract.json`](fixtures/shapes_contract.json), written before any code.
 
 ## Why
 - Type hints don't check anything while a program runs. TypeScript's are gone by then, and Ruby has none, so hints can't be the shared source. A declared shape can.
@@ -74,8 +74,9 @@ The four `Validator.integer` checks already disagree, on 5 of 13 values tried (r
 Shapes start from AC-10's table, so they agree from the first day. Aligning `Validator.integer` itself could refuse data an app accepts today, so it's a separate decision, not part of this work.
 
 ## Scope
-- [ ] ADR: shapes are declared, optional per route, and never read from type hints
-- [ ] Contract fixture `shapes_contract.json`, with the conversion table - before any code
+- [x] ADR: shapes are declared, optional per route, and never read from type hints (ADR-0124, Proposed)
+- [x] Spec `specs/143-shapes.md`, AC-1 to AC-13 each tied to fixture cases (gated by `audit-spec-coverage.py`)
+- [x] Contract fixture `shapes_contract.json`, with the conversion table - before any code (6 invariants, 24 cases, all owed until four suites exist)
 - [ ] Python, the reference: `Shape.read`, then the route, then Swagger
 - [ ] PHP, Ruby and Node.js, each against the same fixture
 - [ ] `Validator.integer` aligned to the conversion table in all four, with a CHANGELOG Upgrading entry

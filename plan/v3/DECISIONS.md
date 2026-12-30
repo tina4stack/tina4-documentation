@@ -215,3 +215,9 @@ earlier files carry an inline note at the changed clause.
 | --- | --- | --- |
 | ADR-0113 point 4 amendment 2026-12-21 | Node's SQL Server connections are encrypted by default, certificate unchecked with one warning per host | every other default; `encrypt=false` and an explicit `trustServerCertificate` |
 | ADR-0087 consequences point 3 amendment 2026-12-21 | no save from any process brings an ended session back (`update` on every store) | between two saves the later one wins |
+
+### 3.13.175 proposed (2026-12-30)
+
+| New / amendment | Changes | Predecessor keeps |
+| --- | --- | --- |
+| ADR-0124 (Proposed) | shapes: declared outside-data shapes, optional per route, never read from type hints; one strict conversion table; `VALIDATION_FAILED` 400 with `errors`; `Validator.integer` aligned to the table in all four | `Validator` and the ORM's own validation otherwise unchanged |

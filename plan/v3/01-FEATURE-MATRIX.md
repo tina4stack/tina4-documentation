@@ -220,6 +220,7 @@ Historical documents remain in `archive/`; active packets use this table.
 | 142 | [Raw TCP service](features/142-raw-tcp-service.md) | `tina4_python/tcp/` | `Tina4/Tcp.php` | `lib/tina4/tcp.rb` | `packages/core/src/tcp.ts` | in-process raw TCP listener (feature 142, ADR-0102): on_connect/on_data/on_close callbacks + connection registry for server->device push; contract `raw_tcp_service_contract.json`, all four |
 | 141 | [Metrics rule IDs, remedies, and refactoring suggestions](features/141-metrics-rule-ids.md) | `tina4/src/metrics/` (Rust CLI, native owner) | adapter only | adapter only | adapter only | shipped in the tina4 CLI (PR #66): rule ids + remedies + `--suggest`; the dashboard infraction overlay slice is deferred while the dev dashboard is in flux |
 | 140 | [Provider-neutral Web Push notifications](features/140-web-push.md) | `tina4_python/push/` | `Tina4/Push.php` | `lib/tina4/push.rb` | `packages/core/src/push.ts` | focused parity contract green; VAPID, RFC 8291 `aes128gcm`, real local delivery, dead/retryable response envelope; client feature-manager integration and skills guidance remain pending |
+| 143 | [Shapes: outside data checked and converted](specs/143-shapes.md) | `tina4_python/shapes/` | planned | planned | planned | proposed for 3.13.175 (ADR-0124, Proposed); declared shapes read request bodies and other outside data into clean typed data or every problem at once, optional per route; contract `shapes_contract.json` written, all owed; Python first |
 
 ## Developer runtime
 
