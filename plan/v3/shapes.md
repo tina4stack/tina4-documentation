@@ -4,7 +4,7 @@
 
 Origin: owner request 2026-12-30 - checking types on outside data, in all four frameworks, as an optional module.
 Governing decisions: ADR-0004 (parity), ADR-0067 (no runtime dependencies). Builds on feature 19, `validation_contract.json`.
-The feature number, the spec (`specs/NNN-shapes.md`) and the ADR are given when work starts; the fixture comes before any code.
+Feature 143. ADR: [ADR-0124](decisions/ADR-0124.md) (Proposed, for 3.13.175). Spec: [`specs/143-shapes.md`](specs/143-shapes.md). Fixture: [`fixtures/shapes_contract.json`](fixtures/shapes_contract.json), written before any code.
 
 ## Why
 - Type hints don't check anything while a program runs. TypeScript's are gone by then, and Ruby has none, so hints can't be the shared source. A declared shape can.
@@ -74,9 +74,10 @@ The four `Validator.integer` checks already disagree, on 5 of 13 values tried (r
 Shapes start from AC-10's table, so they agree from the first day. Aligning `Validator.integer` itself could refuse data an app accepts today, so it's a separate decision, not part of this work.
 
 ## Scope
-- [ ] ADR: shapes are declared, optional per route, and never read from type hints
-- [ ] Contract fixture `shapes_contract.json`, with the conversion table - before any code
-- [ ] Python, the reference: `Shape.read`, then the route, then Swagger
+- [x] ADR: shapes are declared, optional per route, and never read from type hints (ADR-0124, Proposed)
+- [x] Spec `specs/143-shapes.md`, AC-1 to AC-13 each tied to fixture cases (gated by `audit-spec-coverage.py`)
+- [x] Contract fixture `shapes_contract.json`, with the conversion table - before any code (6 invariants, 24 cases, all owed until four suites exist)
+- [ ] Python, the reference: `Shape.read`, then the route, then Swagger (tina4-python#450 open, CI green at 6a44e303 with 0 skips: every fixture case green, AC-1 recorded on v3 and replayed byte for byte, 40/40 mutations killed)
 - [ ] PHP, Ruby and Node.js, each against the same fixture
 - [ ] `Validator.integer` aligned to the conversion table in all four, with a CHANGELOG Upgrading entry
 - [ ] Docs: one page per framework, and the developer skills
@@ -102,8 +103,16 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 3. **Whole numbers:** the conversion table is strict - a whole JSON number, or plain decimal digits with an optional sign; `1.5`, `true`, `"0x1A"`, `"1_000"` and `"1e3"` are refused. `Validator.integer` is aligned to the same table in all four in 3.13.175. Python is not the tiebreaker here: it accepts `1.5`, and copying it would copy a defect.
 4. **PHP declares a shape with a `$fields` array,** as its ORM already allows, not typed properties.
 5. **Order:** after 3.13.174 ships the security fixes; the ADR and the fixture first, Python as the reference, then PHP, Ruby and Node.js against the same fixture. `ListField` and the nested-shape field live in the shapes module, not the ORM (the non-goals keep the ORM unchanged).
+6. **Yes/no takes `"on"`** as true, the text a ticked HTML checkbox with no value sends. `"off"`, `"yes"` and `"no"` stay refused (SHP-18, SHP-25).
+7. **Empty text from a form is a field left out** on a whole-number, number or date field: its default or null, and "is required" when it's required (SHP-26, SHP-27). Shapes only: `Validator.integer` still refuses `""`.
 
 ## Commits
-- none yet
+- docs `7b0ad31c`  plan: shapes - ADR-0124, spec 143 and the contract fixture (#287)
+- python `4bad34f9`  request: read a JSON body too deep for the parser as malformed JSON (#450; found by SHP-15, a pre-existing drop/500 on every JSON route)
+- python `5aef83df`  shapes: read outside data against a declared shape, on a route and in Swagger (#450)
+- python `c3bab4b8`  validator: align integer to the shapes conversion table (#450)
+- python `c83ed6cf`  tests: give each shapes route its own handler and cover @accepts below @post (#450; closed two mutation survivors)
+- python `5521a571`  shapes: split the converters so the metrics gate passes (#450)
+- python `6a44e303`  tests: run the conversion table straight through the converters (#450; CI green at this head, 0 failed, 0 skipped)
 
-## Status: Ready - decisions taken 2026-12-30
+## Status: In Progress - fixture and Python reference up for review; PHP, Ruby and Node.js next
