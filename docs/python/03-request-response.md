@@ -713,7 +713,7 @@ The `Validator` accepts the request body (a dictionary) and provides chainable m
 | `min(field, n)` | Numeric field must be >= `n` |
 | `max(field, n)` | Numeric field must be <= `n` |
 | `in_list(field, values)` | Field must be one of the allowed values |
-| `regex(field, pattern)` | Field must match the regular expression |
+| `regex(field, pattern)` | The whole field must match the regular expression, start to end |
 
 Call `v.is_valid()` to check all rules. Call `v.errors()` to get the list of validation failures -- each entry holds a `field` and `message` key.
 

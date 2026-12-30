@@ -99,7 +99,7 @@ When you compare a `BooleanField` column in raw SQL, pass a Python `True` or `Fa
 | `max_value` | number | Maximum numeric value |
 | `choices` | list | Allowed values |
 | `auto_increment` | `bool` | Auto-incrementing integer |
-| `regex` | `str` | Pattern the value must match |
+| `regex` | `str` | Regex the whole value must match, start to end (`".*abc.*"` to allow a match anywhere) |
 | `validator` | callable | Custom validation function |
 
 ### Field Mapping

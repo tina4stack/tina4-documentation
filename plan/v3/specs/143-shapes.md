@@ -50,7 +50,7 @@ Outside a route, `OrderIn.read(data)` returns the clean data or raises with ever
 
 **The same everywhere**
 
-- **AC-10** - given any row of the conversion table for a whole number, a number, a yes/no, a date or text, when all four read it, then all four give the same answer; a length counts characters. Cases: SHP-16, SHP-17, SHP-18, SHP-19, SHP-20, SHP-21, SHP-25
+- **AC-10** - given any row of the conversion table for a whole number, a number, a yes/no, a date or text, when all four read it, then all four give the same answer; a length counts characters, and a pattern matches the whole text. Cases: SHP-16, SHP-17, SHP-18, SHP-19, SHP-20, SHP-21, SHP-25, SHP-28
 - **AC-11** - given a problem the `Validator` has words for, then the shape uses the same words, so a client sees one language. Cases: SHP-22
 
 **In a route**
