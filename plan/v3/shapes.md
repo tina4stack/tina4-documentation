@@ -30,7 +30,7 @@ async def create(request, response):
     return response(request.data.lines[0].quantity)   # a whole number, always
 ```
 
-Outside a route: `OrderIn.read(data)` returns the clean data, or raises with every problem. PHP uses typed public properties, Ruby `integer_field :quantity`, Node `static fields`. The names `Shape`, `accepts` and `request.data` are proposals.
+Outside a route: `OrderIn.read(data)` returns the clean data, or raises with every problem. PHP uses a `public array $fields = [...]` declaration, the form its ORM already takes (a PHP type can't carry `max_length`, a minimum or what a list holds), Ruby `integer_field :quantity`, Node `static fields`. A route takes its shape the way it already takes `noauth`/`secure`: `@accepts(OrderIn)` in Python, `->accepts(OrderIn::class)` in PHP, `.accepts(OrderIn)` in Ruby and Node, and `export const accepts = OrderIn` in a Node route file.
 
 ## Spec - acceptance criteria
 **Optional**
@@ -78,6 +78,7 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 - [ ] Contract fixture `shapes_contract.json`, with the conversion table - before any code
 - [ ] Python, the reference: `Shape.read`, then the route, then Swagger
 - [ ] PHP, Ruby and Node.js, each against the same fixture
+- [ ] `Validator.integer` aligned to the conversion table in all four, with a CHANGELOG Upgrading entry
 - [ ] Docs: one page per framework, and the developer skills
 
 ## Parity
@@ -93,14 +94,16 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 - [ ] AC-1: the existing suites pass untouched, and a recorded set of responses is identical before and after
 
 ## Bugs
-- [ ] `Validator.integer` differs between the four - see above; needs the owner's decision
+- [ ] `Validator.integer` differs between the four - see above. Aligned to AC-10's table in all four in 3.13.175 (owner decision below), with a CHANGELOG Upgrading entry in each: refusing `1.5`, `true`, hex, underscores and exponents is the safe direction.
 
-## Open questions
-1. The names: `Shape`, `accepts`, `request.data`.
-2. A field the shape doesn't name: left out quietly, as AC-7 has it, or refused by default?
-3. Whether `Validator.integer` is aligned, and in which release.
+## Decisions (owner, 2026-12-30)
+1. **Names:** `Shape`, `accepts` and `request.data`, in each language's casing. `data` is free on the request in all four today (checked against each `v3`), so AC-1 holds.
+2. **A field the shape doesn't name:** left out quietly, as AC-7 has it, so an injected field such as `is_admin` never reaches the handler. A shape may opt in to refusing them.
+3. **Whole numbers:** the conversion table is strict - a whole JSON number, or plain decimal digits with an optional sign; `1.5`, `true`, `"0x1A"`, `"1_000"` and `"1e3"` are refused. `Validator.integer` is aligned to the same table in all four in 3.13.175. Python is not the tiebreaker here: it accepts `1.5`, and copying it would copy a defect.
+4. **PHP declares a shape with a `$fields` array,** as its ORM already allows, not typed properties.
+5. **Order:** after 3.13.174 ships the security fixes; the ADR and the fixture first, Python as the reference, then PHP, Ruby and Node.js against the same fixture. `ListField` and the nested-shape field live in the shapes module, not the ORM (the non-goals keep the ORM unchanged).
 
 ## Commits
 - none yet
 
-## Status: Draft - waiting on the open questions
+## Status: Ready - decisions taken 2026-12-30
