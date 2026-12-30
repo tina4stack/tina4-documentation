@@ -225,17 +225,17 @@ Same auto-routing: `src/templates/pages/*.twig` becomes the page tree under `/`.
 
 ### Bundle Size <a href="#bundle-size" id="bundle-size"></a>
 
-**What your app actually downloads.** tina4-js is code-split: a bundler ships one shared reactive-core chunk plus only the modules you import. These are real deduplicated bundles (esbuild `--minify`, then compressed), measured on macOS, v1.2.7; brotli is what most CDNs serve:
+**What your app actually downloads.** tina4-js is code-split: a bundler ships one shared reactive-core chunk plus only the modules you import. These are real deduplicated bundles (esbuild `--minify`, then compressed), measured on v1.7.7; brotli is what most CDNs serve:
 
 | Your app imports                               | gzip        | brotli      |
 | ---------------------------------------------- | ----------- | ----------- |
-| Core only (signals + `html` + components)      | 2.30 KB     | 2.05 KB     |
-| **Core + Router** (typical SPA)                | **3.14 KB** | **2.78 KB** |
-| + API                                          | 4.00 KB     | 3.54 KB     |
-| + WebSocket + SSE                              | 5.32 KB     | 4.73 KB     |
-| **Everything** (+ Storage + PWA, **no Debug**) | **7.52 KB** | **6.68 KB** |
+| Core only (signals + `html` + components)      | 3.18 KB     | 2.85 KB     |
+| **Core + Router** (typical SPA)                | **4.12 KB** | **3.69 KB** |
+| + API                                          | 4.98 KB     | 4.46 KB     |
+| + WebSocket + SSE                              | 6.74 KB     | 6.06 KB     |
+| **Everything** (+ Storage + PWA, **no Debug**) | **8.97 KB** | **8.06 KB** |
 
-Marginal cost per feature is small (gzip): Router **+0.8 KB**, API **+0.9 KB**, WebSocket + SSE **+1.3 KB**. **Debug is a separate dev-only entry** (`import 'tina4js/debug'`, \~5 KB gzip): import it only while developing and omit the line for production builds (esbuild ships only what you import).
+Marginal cost per feature is small (gzip): Router **+0.9 KB**, API **+0.9 KB**, WebSocket + SSE **+1.8 KB**. **Debug is a separate dev-only entry** (`import 'tina4js/debug'`, \~5.9 KB gzip): import it only while developing and omit the line for production builds (esbuild ships only what you import).
 
 ```ts
 // Import from sub-paths to help the bundler tree-shake:
@@ -256,4 +256,4 @@ import { pwa } from 'tina4js/pwa';
 
 ## 📕 Download the book
 
-[**tina4-js: The 1.5KB Reactive Core** (PDF)](/pdfs/Tina4-Javascript-Developer.pdf): full reference, printable, with clickable table of contents and PDF outline. Regenerated with every release.
+[**tina4-js: The Reactive Core Under 4 KB** (PDF)](/pdfs/Tina4-Javascript-Developer.pdf): full reference, printable, with clickable table of contents and PDF outline. Regenerated with every release.

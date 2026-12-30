@@ -94,4 +94,4 @@ const user = persist(signal({ firstName: '', lastName: '' }), {
 
 ## Bundle Cost
 
-`dist/storage.es.js` is 1.67 KB gzipped. Apps that never import from `tina4js/storage` ship zero bytes from this module. The 1.5 KB core promise is untouched.
+`tina4js/storage` adds about 1.6 KB gzipped on top of the core. Apps that never import from `tina4js/storage` ship none of it.

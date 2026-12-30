@@ -1,6 +1,6 @@
 ---
 title: Getting Started with tina4-js
-summary: tina4-js is a tiny (under 3KB) reactive frontend framework - signals, web components and html tagged templates - for building client-rendered interfaces, standalone or on top of a Tina4 backend.
+summary: tina4-js is a small reactive frontend framework (core under 4 KB gzipped) - signals, web components and html tagged templates - for building client-rendered interfaces, standalone or on top of a Tina4 backend.
 tags:
   - overview
   - what is tina4-js
@@ -21,7 +21,7 @@ A terminal. A single command. A browser tab. In five minutes you will have a run
 
 ## 1. What Is tina4-js
 
-tina4-js is a reactive JavaScript framework with a 1.5KB gzipped core. The full framework ships under 6KB gzipped. Eight modules, each solving one problem:
+tina4-js is a reactive JavaScript framework with a core under 4 KB gzipped. An app that uses every module (debug aside) ships about 9 KB of it, gzipped. Eight modules, each solving one problem:
 
 - **Signals** for reactive state -- no stores, no reducers, no actions
 - **Tagged template literals** for DOM rendering -- no JSX, no virtual DOM, no compiler
@@ -326,7 +326,7 @@ Development is done. Time to ship:
 npm run build
 ```
 
-The `tina4js` CLI bundles everything into `dist/` with esbuild. The tina4-js runtime adds under 6KB to your bundle. Your entire app -- framework, routes, components, everything -- will likely be smaller than React's runtime alone.
+The `tina4js` CLI bundles everything into `dist/` with esbuild. The tina4-js runtime adds about 3 to 9 KB gzipped to your bundle, depending on the modules you import. Your entire app -- framework, routes, components, everything -- will likely be smaller than React's runtime alone.
 
 The output in `dist/main.js` is a plain ES module - serve the folder with any static server, or run `npm run build:php` / `npm run build:python` to build straight into a tina4-php/python backend.
 

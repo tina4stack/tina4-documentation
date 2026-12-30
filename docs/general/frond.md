@@ -1,6 +1,6 @@
 # frond.js: Client-Side Helper
 
-A zero-dependency DOM helper for AJAX, forms, WebSocket, SSE, cookies, and GraphQL. Ships with every Tina4 backend and tina4-css. Under 3KB gzipped.
+A zero-dependency DOM helper for AJAX, forms, WebSocket, SSE, cookies, and GraphQL. Ships with every Tina4 backend and tina4-css. About 4 KB gzipped.
 
 Include it once in your base template:
 
