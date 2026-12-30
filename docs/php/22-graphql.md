@@ -30,103 +30,173 @@ REST is still great for simple APIs. GraphQL shines when clients have diverse da
 
 ## 3. Enabling GraphQL
 
-GraphQL is available by default. The engine serves requests at `/graphql`. Change the endpoint in `.env` if needed:
-
-```bash
-TINA4_GRAPHQL_ENDPOINT=/graphql
-```
-
-To verify it is working, start the server and send a test query:
-
-```bash
-curl -X POST http://localhost:7145/graphql \
-  -H "Content-Type: application/json" \
-  -d '{"query": "{ __schema { queryType { name } } }"}'
-```
-
-```json
-{
-  "data": {
-    "__schema": {
-      "queryType": {
-        "name": "Query"
-      }
-    }
-  }
-}
-```
-
-If you see that response, GraphQL is running.
-
----
-
-## 4. Defining a Schema
-
-A GraphQL schema defines the data types your API can return and the operations clients can execute.
-
-Create `src/graphql/schema.graphql`:
-
-```graphql
-type Product {
-    id: Int!
-    name: String!
-    category: String!
-    price: Float!
-    inStock: Boolean!
-    createdAt: String
-}
-
-type Query {
-    products: [Product!]!
-    product(id: Int!): Product
-}
-```
-
-This schema says:
-
-- A `Product` has six fields. The `!` means the field is non-nullable.
-- The `Query` type has two operations: `products` returns a list of products, and `product(id)` returns a single product (or null if not found).
-
-Tina4 auto-discovers `.graphql` files in `src/graphql/`. You do not need to register them.
-
----
-
-## 5. Writing Resolvers
-
-A resolver is the function that runs when a query or mutation executes. Resolvers live in `src/graphql/` as PHP files.
-
-Create `src/graphql/resolvers.php`:
+The engine ships with the framework, but it won't answer a request until you give it a route. Create `src/routes/graphql.php`:
 
 ```php
 <?php
 use Tina4\GraphQL;
 
-// Resolve the "products" query
-GraphQL::resolve("Query", "products", function ($root, $args) {
-    $product = new Product();
-    $products = $product->select("*", "", [], "name ASC");
-
-    return array_map(fn($p) => $p->toArray(), $products);
-});
-
-// Resolve the "product" query
-GraphQL::resolve("Query", "product", function ($root, $args) {
-    $product = new Product();
-    $product->load($args["id"]);
-
-    if (empty($product->id)) {
-        return null;
-    }
-
-    return $product->toArray();
-});
+$gql = new GraphQL();
+$gql->addQuery("hello", [], "String", fn($root, $args, $ctx) => "Hello from Tina4");
+$gql->register();
 ```
 
-The `GraphQL::resolve()` method takes three arguments:
+Every file in `src/routes/` loads at startup, so the route is there the moment the server comes up. `register()` will mount `POST /graphql`. If you pass a path, it uses that one. If you don't, it reads `TINA4_GRAPHQL_ENDPOINT` from `.env`, and if that isn't set either, it falls back to `/graphql`:
 
-1. **Type name** -- The GraphQL type this resolver belongs to (`Query`, `Mutation`, or a custom type).
-2. **Field name** -- The field within the type this resolver handles.
-3. **Resolver function** -- Receives `$root` (the parent value, if any) and `$args` (the query arguments).
+```php
+$gql->register("/api/graphql");   // POST /api/graphql
+```
+
+```bash
+TINA4_GRAPHQL_ENDPOINT=/api/graphql
+```
+
+Start the server and send a query:
+
+```bash
+curl -X POST http://localhost:7145/graphql \
+  -H "Content-Type: application/json" \
+  -d '{"query": "{ hello }"}'
+```
+
+```json
+{
+  "data": {
+    "hello": "Hello from Tina4"
+  }
+}
+```
+
+### What the Route Accepts
+
+When a request reaches the route, it will look at the `Content-Type` header first. It takes the media type - the part before any `;`, trimmed and compared without regard to case - and if that isn't exactly `application/json`, the route answers 415 and no resolver runs:
+
+```bash
+curl -X POST http://localhost:7145/graphql \
+  -H "Content-Type: text/plain" \
+  -d '{"query": "{ hello }"}'
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    {"message": "GraphQL requires a Content-Type of application/json"}
+  ]
+}
+```
+
+`application/json; charset=utf-8` and `Application/JSON` both pass. If the media type is right, the route will read `query` and `variables` from the body, run them with a context of `["request" => $request]`, and send back the `{"data": ..., "errors": [...]}` envelope. It only answers POST: a GET to `/graphql` gets a 405.
+
+The route is public, so a caller doesn't need a token. Section 9 shows how to lock it.
+
+---
+
+## 4. Defining a Schema
+
+A GraphQL schema defines the types of data your API can return and the queries and mutations clients can execute. In Tina4 you declare it in code, on the `GraphQL` object.
+
+The examples read a `products` table like the one from Chapter 5:
+
+```sql
+CREATE TABLE products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Uncategorized',
+    price REAL NOT NULL DEFAULT 0.00,
+    in_stock INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+Declare the type the queries will return:
+
+```php
+$gql->addType("Product", [
+    "id" => "Int",
+    "name" => "String",
+    "category" => "String",
+    "price" => "Float",
+    "inStock" => "Boolean",
+    "createdAt" => "String",
+]);
+```
+
+Each key is a field a client may ask for, and each value is its GraphQL type. The engine will check every query against these fields before a resolver runs, so a field you leave out here can't be asked for (Section 13).
+
+---
+
+## 5. Writing Resolvers
+
+A query is a name, its arguments, its return type, and the function that resolves it: `addQuery($name, $args, $returnType, $resolver)`. The engine will call the resolver with three arguments: `$root` (the parent value, `null` for a top-level field), `$args` (the arguments, with variables filled in) and `$ctx` (the context, which carries `request` through the built-in route).
+
+Here is `src/routes/graphql.php` with the products queries:
+
+```php
+<?php
+use Tina4\Database\Database;
+use Tina4\GraphQL;
+
+$db = Database::getConnection();
+$gql = new GraphQL();
+
+// Shape a products row for the Product type.
+$productOut = function (?array $row): ?array {
+    if ($row === null) {
+        return null;
+    }
+    return [
+        "id" => (int) $row["id"],
+        "name" => $row["name"],
+        "category" => $row["category"],
+        "price" => (float) $row["price"],
+        "inStock" => (bool) $row["in_stock"],
+        "createdAt" => $row["created_at"],
+    ];
+};
+
+$gql->addType("Product", [
+    "id" => "Int",
+    "name" => "String",
+    "category" => "String",
+    "price" => "Float",
+    "inStock" => "Boolean",
+    "createdAt" => "String",
+]);
+
+$gql->addQuery("products", [], "[Product]", function ($root, $args, $ctx) use ($db, $productOut) {
+    $rows = $db->fetch("SELECT * FROM products ORDER BY id");
+    return array_map($productOut, $rows->toArray());
+});
+
+$gql->addQuery("product", ["id" => "Int!"], "Product", function ($root, $args, $ctx) use ($db, $productOut) {
+    return $productOut($db->fetchOne("SELECT * FROM products WHERE id = ?", [$args["id"]]));
+});
+
+$gql->register();
+```
+
+`Database::getConnection()` reads `TINA4_DATABASE_URL` from `.env`. The engine won't rename or convert anything for you: when a query asks for `inStock`, it will read `inStock` off the array the resolver returned. That's why `$productOut` turns the `in_stock` column into an `inStock` boolean.
+
+A resolver is an ordinary closure, so it only sees the outer variables its `use (...)` list names. Leave `$db` out of it and the resolver fails with `Undefined variable $db`.
+
+To see the schema you've built, echo `$gql->schemaSdl()`:
+
+```graphql
+type Product {
+  id: Int
+  name: String
+  category: String
+  price: Float
+  inStock: Boolean
+  createdAt: String
+}
+
+type Query {
+  products: [Product]
+  product(id: Int!): Product
+}
+```
 
 ### Testing the Queries
 
@@ -195,119 +265,69 @@ curl -X POST http://localhost:7145/graphql \
 
 ## 6. Mutations
 
-Mutations create, update, or delete data. They live in the schema alongside queries.
+Mutations are how clients create, update, or delete data. They're declared next to the queries with `addMutation()`, which takes the same four arguments as `addQuery()`.
 
-Update `src/graphql/schema.graphql`:
-
-```graphql
-type Product {
-    id: Int!
-    name: String!
-    category: String!
-    price: Float!
-    inStock: Boolean!
-    createdAt: String
-}
-
-input ProductInput {
-    name: String!
-    category: String
-    price: Float!
-    inStock: Boolean
-}
-
-input ProductUpdateInput {
-    name: String
-    category: String
-    price: Float
-    inStock: Boolean
-}
-
-type DeleteResult {
-    success: Boolean!
-    message: String!
-}
-
-type Query {
-    products: [Product!]!
-    product(id: Int!): Product
-    productsByCategory(category: String!): [Product!]!
-}
-
-type Mutation {
-    createProduct(input: ProductInput!): Product!
-    updateProduct(id: Int!, input: ProductUpdateInput!): Product
-    deleteProduct(id: Int!): DeleteResult!
-}
-```
-
-Key concepts:
-
-- **`input` types** define the shape of data the client sends. They are like regular types but used for arguments.
-- **`Mutation` type** lists all write operations. By convention, mutations are named with verbs: `createProduct`, `updateProduct`, `deleteProduct`.
-- Fields in `ProductUpdateInput` are all optional (no `!`) because the client may only want to update one field.
-
-### Mutation Resolvers
-
-Add to `src/graphql/resolvers.php`:
+Add to `src/routes/graphql.php`, above the `$gql->register();` line:
 
 ```php
-// Create a product
-GraphQL::resolve("Mutation", "createProduct", function ($root, $args) {
-    $input = $args["input"];
+$gql->addType("DeleteResult", ["success" => "Boolean", "message" => "String"]);
 
-    $product = new Product();
-    $product->name = $input["name"];
-    $product->category = $input["category"] ?? "Uncategorized";
-    $product->price = (float) $input["price"];
-    $product->inStock = (bool) ($input["inStock"] ?? true);
-    $product->save();
+$gql->addMutation("createProduct",
+    ["name" => "String!", "category" => "String", "price" => "Float!", "inStock" => "Boolean"],
+    "Product",
+    function ($root, $args, $ctx) use ($db, $productOut) {
+        $result = $db->insert("products", [
+            "name" => $args["name"],
+            "category" => $args["category"] ?? "Uncategorized",
+            "price" => (float) $args["price"],
+            "in_stock" => ($args["inStock"] ?? true) ? 1 : 0,
+        ]);
+        return $productOut($db->fetchOne("SELECT * FROM products WHERE id = ?", [$result->lastId]));
+    });
 
-    return $product->toArray();
-});
+$gql->addMutation("updateProduct",
+    ["id" => "Int!", "name" => "String", "category" => "String", "price" => "Float", "inStock" => "Boolean"],
+    "Product",
+    function ($root, $args, $ctx) use ($db, $productOut) {
+        $changes = [];
+        foreach (["name" => "name", "category" => "category"] as $arg => $column) {
+            if (array_key_exists($arg, $args)) {
+                $changes[$column] = $args[$arg];
+            }
+        }
+        if (array_key_exists("price", $args)) {
+            $changes["price"] = (float) $args["price"];
+        }
+        if (array_key_exists("inStock", $args)) {
+            $changes["in_stock"] = $args["inStock"] ? 1 : 0;
+        }
+        if ($changes) {
+            $db->update("products", $changes, "id = ?", [$args["id"]]);
+        }
+        return $productOut($db->fetchOne("SELECT * FROM products WHERE id = ?", [$args["id"]]));
+    });
 
-// Update a product
-GraphQL::resolve("Mutation", "updateProduct", function ($root, $args) {
-    $product = new Product();
-    $product->load($args["id"]);
-
-    if (empty($product->id)) {
-        return null;
-    }
-
-    $input = $args["input"];
-    if (isset($input["name"])) $product->name = $input["name"];
-    if (isset($input["category"])) $product->category = $input["category"];
-    if (isset($input["price"])) $product->price = (float) $input["price"];
-    if (isset($input["inStock"])) $product->inStock = (bool) $input["inStock"];
-    $product->save();
-
-    return $product->toArray();
-});
-
-// Delete a product
-GraphQL::resolve("Mutation", "deleteProduct", function ($root, $args) {
-    $product = new Product();
-    $product->load($args["id"]);
-
-    if (empty($product->id)) {
+$gql->addMutation("deleteProduct", ["id" => "Int!"], "DeleteResult", function ($root, $args, $ctx) use ($db) {
+    if ($db->fetchOne("SELECT id FROM products WHERE id = ?", [$args["id"]]) === null) {
         return ["success" => false, "message" => "Product not found"];
     }
-
-    $product->delete();
+    $db->delete("products", "id = ?", [$args["id"]]);
     return ["success" => true, "message" => "Product deleted"];
 });
 
-// Query: products by category
-GraphQL::resolve("Query", "productsByCategory", function ($root, $args) {
-    $product = new Product();
-    $products = $product->select("*", "category = :category", [
-        "category" => $args["category"]
-    ]);
-
-    return array_map(fn($p) => $p->toArray(), $products);
-});
+$gql->addQuery("productsByCategory", ["category" => "String!"], "[Product]",
+    function ($root, $args, $ctx) use ($db, $productOut) {
+        $rows = $db->fetch("SELECT * FROM products WHERE category = ? ORDER BY id", [$args["category"]]);
+        return array_map($productOut, $rows->toArray());
+    });
 ```
+
+Key points:
+
+- A `!` on an argument type makes it required. The engine will refuse the call before the resolver runs if it's missing (Section 13).
+- `updateProduct` takes every field as optional, so a client can change one field and leave the rest alone. The resolver only writes the arguments that arrived.
+- Each write commits on its own, because Tina4 opens connections with autocommit on.
+- By convention, mutations are named with verbs: `createProduct`, `updateProduct`, `deleteProduct`.
 
 ### Testing Mutations
 
@@ -317,7 +337,7 @@ Create a product:
 curl -X POST http://localhost:7145/graphql \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { createProduct(input: { name: \"Desk Lamp\", category: \"Office\", price: 39.99 }) { id name price } }"
+    "query": "mutation { createProduct(name: \"Desk Lamp\", category: \"Office\", price: 39.99) { id name price } }"
   }'
 ```
 
@@ -339,7 +359,7 @@ Update a product:
 curl -X POST http://localhost:7145/graphql \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { updateProduct(id: 4, input: { price: 44.99, inStock: false }) { id name price inStock } }"
+    "query": "mutation { updateProduct(id: 4, price: 44.99, inStock: false) { id name price inStock } }"
   }'
 ```
 
@@ -381,118 +401,60 @@ curl -X POST http://localhost:7145/graphql \
 
 ## 7. Nested Types and Relationships
 
-GraphQL's real power: traversing relationships in a single query. Authors and comments in a blog schema.
+The real power of GraphQL: traversing relationships in a single query. Authors, posts, comments -- all in one request.
 
-Update `src/graphql/schema.graphql`:
-
-```graphql
-type User {
-    id: Int!
-    name: String!
-    email: String!
-    posts: [Post!]!
-}
-
-type Post {
-    id: Int!
-    title: String!
-    body: String!
-    published: Boolean!
-    author: User!
-    comments: [Comment!]!
-    commentCount: Int!
-}
-
-type Comment {
-    id: Int!
-    authorName: String!
-    body: String!
-    post: Post!
-}
-
-type Product {
-    id: Int!
-    name: String!
-    category: String!
-    price: Float!
-    inStock: Boolean!
-    createdAt: String
-}
-
-input ProductInput {
-    name: String!
-    category: String
-    price: Float!
-    inStock: Boolean
-}
-
-type DeleteResult {
-    success: Boolean!
-    message: String!
-}
-
-type Query {
-    products: [Product!]!
-    product(id: Int!): Product
-    productsByCategory(category: String!): [Product!]!
-    posts: [Post!]!
-    post(id: Int!): Post
-    user(id: Int!): User
-}
-
-type Mutation {
-    createProduct(input: ProductInput!): Product!
-    deleteProduct(id: Int!): DeleteResult!
-}
-```
-
-Add resolvers for the nested types:
+When the engine reaches a nested field such as `author` inside a post, it won't call another resolver. It reads `author` off the post the top-level resolver returned and applies the nested selection to that. So the resolver returns each post with its relations attached:
 
 ```php
-// Posts query
-GraphQL::resolve("Query", "posts", function ($root, $args) {
-    $post = new Post();
-    $posts = $post->select("*", "published = :pub", ["pub" => 1], "created_at DESC");
-    return array_map(fn($p) => $p->toArray(), $posts);
-});
+$gql->addType("User", ["id" => "Int", "name" => "String", "email" => "String", "posts" => "[Post]"]);
+$gql->addType("Post", [
+    "id" => "Int",
+    "title" => "String",
+    "body" => "String",
+    "published" => "Boolean",
+    "author" => "User",
+    "comments" => "[Comment]",
+    "commentCount" => "Int",
+    "createdAt" => "String",
+]);
+$gql->addType("Comment", ["id" => "Int", "authorName" => "String", "body" => "String", "createdAt" => "String"]);
 
-// Single post query
-GraphQL::resolve("Query", "post", function ($root, $args) {
-    $post = new Post();
-    $post->load($args["id"]);
-    return empty($post->id) ? null : $post->toArray();
-});
+$userOut = fn(?array $row): ?array => $row === null ? null
+    : ["id" => (int) $row["id"], "name" => $row["name"], "email" => $row["email"]];
 
-// Resolve Post.author (nested field)
-GraphQL::resolve("Post", "author", function ($post, $args) {
-    $user = new User();
-    $user->load($post["user_id"]);
-    return $user->toArray();
-});
+$commentOut = fn(array $row): array => [
+    "id" => (int) $row["id"],
+    "authorName" => $row["author_name"],
+    "body" => $row["body"],
+    "createdAt" => $row["created_at"],
+];
 
-// Resolve Post.comments (nested field)
-GraphQL::resolve("Post", "comments", function ($post, $args) {
-    $comment = new Comment();
-    $comments = $comment->select("*", "post_id = :postId", ["postId" => $post["id"]]);
-    return array_map(fn($c) => $c->toArray(), $comments);
-});
+// A post with its author and comments attached.
+$postOut = function (?array $row) use ($db, $userOut, $commentOut): ?array {
+    if ($row === null) {
+        return null;
+    }
+    $comments = array_map($commentOut, $db->fetch(
+        "SELECT * FROM comments WHERE post_id = ? ORDER BY id", [$row["id"]])->toArray());
+    return [
+        "id" => (int) $row["id"],
+        "title" => $row["title"],
+        "body" => $row["body"],
+        "published" => (bool) $row["published"],
+        "author" => $userOut($db->fetchOne("SELECT * FROM users WHERE id = ?", [$row["user_id"]])),
+        "comments" => $comments,
+        "commentCount" => count($comments),
+        "createdAt" => $row["created_at"],
+    ];
+};
 
-// Resolve Post.commentCount (computed field)
-GraphQL::resolve("Post", "commentCount", function ($post, $args) {
-    $comment = new Comment();
-    $comments = $comment->select("count(*) as cnt", "post_id = :postId", ["postId" => $post["id"]]);
-    return $comments[0]->cnt ?? 0;
-});
-
-// Resolve User.posts (nested field)
-GraphQL::resolve("User", "posts", function ($user, $args) {
-    $post = new Post();
-    $posts = $post->select("*", "user_id = :userId", ["userId" => $user["id"]]);
-    return array_map(fn($p) => $p->toArray(), $posts);
+$gql->addQuery("posts", [], "[Post]", function ($root, $args, $ctx) use ($db, $postOut) {
+    $rows = $db->fetch("SELECT * FROM posts WHERE published = 1 ORDER BY id");
+    return array_map($postOut, $rows->toArray());
 });
 ```
 
-Now clients can query across relationships in a single request:
+The `users`, `posts` and `comments` tables are in the Solution (Section 12). Now clients can query across relationships in a single request:
 
 ```bash
 curl -X POST http://localhost:7145/graphql \
@@ -523,55 +485,111 @@ curl -X POST http://localhost:7145/graphql \
 }
 ```
 
-One request. The fields the client asked for. Nothing more. Nothing less.
+One request. Exactly the fields the client needs. No over-fetching. No under-fetching.
 
 ---
 
 ## 8. Auto-Generating Schema from ORM Models
 
-If your ORM models have `$autoCrud = true`, Tina4 can auto-generate GraphQL types and basic CRUD resolvers for them. Enable this in `.env`:
+`$gql->fromOrm()` will take an ORM model, read its table's columns, and write the type, two queries and three mutations for it. Given the `Product` model in `src/orm/Product.php`:
 
-```bash
-TINA4_GRAPHQL_AUTO_SCHEMA=true
+```php
+<?php
+use Tina4\ORM;
+
+class Product extends ORM
+{
+    public string $tableName = "products";
+    public string $primaryKey = "id";
+
+    public ?int $id = null;
+    public string $name = "";
+    public string $category = "Uncategorized";
+    public float $price = 0.0;
+    public int $inStock = 1;
+}
 ```
 
-With this setting, every ORM model with `$autoCrud = true` automatically gets:
+```php
+<?php
+use Tina4\GraphQL;
 
-- A GraphQL type with fields matching the model properties
-- A query to list all records (e.g., `products`)
-- A query to get one by ID (e.g., `product(id: Int!)`)
-- A mutation to create (e.g., `createProduct(input: ProductInput!)`)
-- A mutation to update (e.g., `updateProduct(id: Int!, input: ProductUpdateInput!)`)
-- A mutation to delete (e.g., `deleteProduct(id: Int!)`)
+$gql = new GraphQL();
+$gql->fromOrm(new Product());
+$gql->register();
+```
 
-You can still define custom resolvers that override the auto-generated ones. Custom resolvers always take precedence.
+`$gql->schemaSdl()` shows what it built:
+
+```graphql
+type Product {
+  id: ID
+  name: String
+  category: String
+  price: Float
+  in_stock: Int
+  created_at: String
+}
+
+type Query {
+  product(id: ID!): Product
+  products(limit: Int, offset: Int): [Product]
+}
+
+type Mutation {
+  createProduct(name: String, category: String, price: String, in_stock: String, created_at: String): Product
+  updateProduct(id: ID!, name: String, category: String, price: String, in_stock: String, created_at: String): Product
+  deleteProduct(id: ID!): Boolean
+}
+```
+
+- The fields are the table's columns, so `in_stock` and `created_at` stay snake_case, and an `INTEGER` column is an `Int`.
+- The query names come from the class name with a lower-case first letter: `product` and `products`. `products` returns 10 rows unless the client passes `limit`.
+- The mutation arguments are all `String`, and `deleteProduct` returns `true` or `false`.
+
+```bash
+curl -X POST http://localhost:7145/graphql \
+  -H "Content-Type: application/json" \
+  -d '{"query": "{ products(limit: 2) { id name price in_stock } }"}'
+```
+
+```json
+{
+  "data": {
+    "products": [
+      {"id": 1, "name": "Wireless Keyboard", "price": 79.99, "in_stock": 1},
+      {"id": 2, "name": "USB-C Hub", "price": 49.99, "in_stock": 1}
+    ]
+  }
+}
+```
+
+With `TINA4_GRAPHQL_AUTO_SCHEMA=false` in `.env`, `fromOrm()` adds nothing. Anything you add with `addQuery()` or `addMutation()` under the same name afterwards replaces the generated one.
 
 ---
 
-## 9. The GraphiQL Playground
+## 9. Securing the Endpoint
 
-When `TINA4_DEBUG=true`, Tina4 serves a GraphiQL interactive playground at:
+The built-in route is public: a POST with no token reaches the engine. A resolver that needs to know who's calling can read the request from `$ctx["request"]`.
 
+To require a bearer token on every GraphQL request, chain `->secure()` onto the route `register()` returns:
+
+```php
+$gql->register()->secure();
 ```
-http://localhost:7145/graphql/playground
-```
 
-GraphiQL gives you:
+Now a request without a token gets a 401 before the engine sees it, and a request with `Authorization: Bearer <token>` goes through. Between `->secure()` and `->noAuth()`, the last call wins. Chain it straight onto `register()`: the modifier applies to the route registered last.
 
-- A query editor with syntax highlighting and auto-completion
-- A documentation explorer showing all types, queries, and mutations
-- A results panel showing the response
-- Query history
+Two more checks sit in front of the engine:
 
-This is the fastest way to explore and test your GraphQL API during development. Type a query on the left, click the play button, and see the results on the right. The documentation explorer on the right sidebar shows every type, field, and argument available in your schema.
-
-GraphiQL is only available when `TINA4_DEBUG=true`. In production, it is disabled automatically.
+- **Cross-Site Request Forgery (CSRF)** - the route doesn't opt out of the CSRF middleware. With `TINA4_CSRF=true` in `.env`, a POST that carries neither a form token nor a bearer token gets a 403 with `"code": "CSRF_INVALID"`.
+- **The media type** - the 415 from Section 3. A browser will send a cross-site POST without asking the server first (a Cross-Origin Resource Sharing (CORS) preflight) only as `text/plain`, a form, or multipart. A JSON request always triggers the preflight, so a form on somebody else's site can't reach a resolver.
 
 ---
 
 ## 10. Query Variables
 
-For production, clients send query variables separately from the query string. This prevents injection and allows query caching.
+For production use, clients should send query variables separately from the query string. This prevents injection and allows query caching.
 
 ```bash
 curl -X POST http://localhost:7145/graphql \
@@ -604,10 +622,10 @@ Build a complete GraphQL API for a blog with posts, authors, and comments.
 
 ### Requirements
 
-1. **Schema** -- Define types for `User`, `Post`, and `Comment` with the following fields:
+1. **Types** -- Declare `User`, `Post`, and `Comment` with the following fields:
 
    - `User`: id, name, email, posts (nested)
-   - `Post`: id, title, body, published, author (nested), comments (nested), commentCount (computed)
+   - `Post`: id, title, body, published, author (nested), comments (nested), commentCount (computed), createdAt
    - `Comment`: id, authorName, body, createdAt
 
 2. **Queries**:
@@ -619,7 +637,7 @@ Build a complete GraphQL API for a blog with posts, authors, and comments.
    - `createPost(userId: Int!, title: String!, body: String!, published: Boolean)` -- Create a new post
    - `addComment(postId: Int!, authorName: String!, body: String!)` -- Add a comment to a post
 
-4. Use the ORM models from Chapter 6 (User, Post, Comment).
+4. Serve it with `$gql->register()`.
 
 ### Test with these queries:
 
@@ -643,161 +661,146 @@ curl -X POST http://localhost:7145/graphql \
 curl -X POST http://localhost:7145/graphql \
   -H "Content-Type: application/json" \
   -d '{"query": "mutation { addComment(postId: 1, authorName: \"Carol\", body: \"Nice article!\") { id authorName } }"}'
-
-# Get a user with all their posts
-curl -X POST http://localhost:7145/graphql \
-  -H "Content-Type: application/json" \
-  -d '{"query": "{ user(id: 1) { name email posts { title published } } }"}'
 ```
 
 ---
 
 ## 12. Solution
 
-### Schema
+### Tables
 
-Create `src/graphql/blog-schema.graphql`:
+```sql
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL
+);
 
-```graphql
-type User {
-    id: Int!
-    name: String!
-    email: String!
-    posts: [Post!]!
-}
+CREATE TABLE posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    published INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 
-type Post {
-    id: Int!
-    title: String!
-    body: String!
-    published: Boolean!
-    author: User!
-    comments: [Comment!]!
-    commentCount: Int!
-    createdAt: String
-}
-
-type Comment {
-    id: Int!
-    authorName: String!
-    body: String!
-    createdAt: String
-}
-
-type Query {
-    posts: [Post!]!
-    post(id: Int!): Post
-    user(id: Int!): User
-}
-
-type Mutation {
-    createPost(userId: Int!, title: String!, body: String!, published: Boolean): Post!
-    addComment(postId: Int!, authorName: String!, body: String!): Comment!
-}
+CREATE TABLE comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL,
+    author_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
-### Resolvers
+### Schema and Resolvers
 
-Create `src/graphql/blog-resolvers.php`:
+Create `src/routes/graphql.php`:
 
 ```php
 <?php
+use Tina4\Database\Database;
 use Tina4\GraphQL;
 
-// Query: list published posts
-GraphQL::resolve("Query", "posts", function ($root, $args) {
-    $post = new Post();
-    $posts = $post->select("*", "published = :pub", ["pub" => 1], "created_at DESC");
-    return array_map(fn($p) => $p->toArray(), $posts);
-});
+$db = Database::getConnection();
+$gql = new GraphQL();
 
-// Query: single post
-GraphQL::resolve("Query", "post", function ($root, $args) {
-    $post = new Post();
-    $post->load($args["id"]);
-    return empty($post->id) ? null : $post->toArray();
-});
+$gql->addType("User", ["id" => "Int", "name" => "String", "email" => "String", "posts" => "[Post]"]);
+$gql->addType("Post", [
+    "id" => "Int",
+    "title" => "String",
+    "body" => "String",
+    "published" => "Boolean",
+    "author" => "User",
+    "comments" => "[Comment]",
+    "commentCount" => "Int",
+    "createdAt" => "String",
+]);
+$gql->addType("Comment", ["id" => "Int", "authorName" => "String", "body" => "String", "createdAt" => "String"]);
 
-// Query: single user
-GraphQL::resolve("Query", "user", function ($root, $args) {
-    $user = new User();
-    $user->load($args["id"]);
-    return empty($user->id) ? null : $user->toArray();
-});
+$userOut = fn(?array $row): ?array => $row === null ? null
+    : ["id" => (int) $row["id"], "name" => $row["name"], "email" => $row["email"]];
 
-// Post.author resolver
-GraphQL::resolve("Post", "author", function ($post, $args) {
-    $user = new User();
-    $user->load($post["user_id"]);
-    return $user->toArray();
-});
+$commentOut = fn(array $row): array => [
+    "id" => (int) $row["id"],
+    "authorName" => $row["author_name"],
+    "body" => $row["body"],
+    "createdAt" => $row["created_at"],
+];
 
-// Post.comments resolver
-GraphQL::resolve("Post", "comments", function ($post, $args) {
-    $comment = new Comment();
-    $comments = $comment->select("*", "post_id = :postId", [
-        "postId" => $post["id"]
-    ], "created_at ASC");
-    return array_map(fn($c) => $c->toArray(), $comments);
-});
-
-// Post.commentCount resolver
-GraphQL::resolve("Post", "commentCount", function ($post, $args) {
-    $comment = new Comment();
-    $results = $comment->select("count(*) as cnt", "post_id = :postId", [
-        "postId" => $post["id"]
-    ]);
-    return (int) ($results[0]->cnt ?? 0);
-});
-
-// User.posts resolver
-GraphQL::resolve("User", "posts", function ($user, $args) {
-    $post = new Post();
-    $posts = $post->select("*", "user_id = :userId", [
-        "userId" => $user["id"]
-    ], "created_at DESC");
-    return array_map(fn($p) => $p->toArray(), $posts);
-});
-
-// Mutation: create a post
-GraphQL::resolve("Mutation", "createPost", function ($root, $args) {
-    $user = new User();
-    $user->load($args["userId"]);
-
-    if (empty($user->id)) {
-        throw new \Exception("User not found");
+// A post with its author and comments attached.
+$postOut = function (?array $row) use ($db, $userOut, $commentOut): ?array {
+    if ($row === null) {
+        return null;
     }
+    $comments = array_map($commentOut, $db->fetch(
+        "SELECT * FROM comments WHERE post_id = ? ORDER BY id", [$row["id"]])->toArray());
+    return [
+        "id" => (int) $row["id"],
+        "title" => $row["title"],
+        "body" => $row["body"],
+        "published" => (bool) $row["published"],
+        "author" => $userOut($db->fetchOne("SELECT * FROM users WHERE id = ?", [$row["user_id"]])),
+        "comments" => $comments,
+        "commentCount" => count($comments),
+        "createdAt" => $row["created_at"],
+    ];
+};
 
-    $post = new Post();
-    $post->userId = $args["userId"];
-    $post->title = $args["title"];
-    $post->body = $args["body"];
-    $post->published = (bool) ($args["published"] ?? false);
-    $post->save();
-
-    return $post->toArray();
+$gql->addQuery("posts", [], "[Post]", function ($root, $args, $ctx) use ($db, $postOut) {
+    $rows = $db->fetch("SELECT * FROM posts WHERE published = 1 ORDER BY id");
+    return array_map($postOut, $rows->toArray());
 });
 
-// Mutation: add a comment
-GraphQL::resolve("Mutation", "addComment", function ($root, $args) {
-    $post = new Post();
-    $post->load($args["postId"]);
+$gql->addQuery("post", ["id" => "Int!"], "Post", function ($root, $args, $ctx) use ($db, $postOut) {
+    return $postOut($db->fetchOne("SELECT * FROM posts WHERE id = ?", [$args["id"]]));
+});
 
-    if (empty($post->id)) {
-        throw new \Exception("Post not found");
+$gql->addQuery("user", ["id" => "Int!"], "User", function ($root, $args, $ctx) use ($db, $userOut, $postOut) {
+    $user = $userOut($db->fetchOne("SELECT * FROM users WHERE id = ?", [$args["id"]]));
+    if ($user !== null) {
+        $rows = $db->fetch("SELECT * FROM posts WHERE user_id = ? ORDER BY id", [$args["id"]]);
+        $user["posts"] = array_map($postOut, $rows->toArray());
     }
-
-    $comment = new Comment();
-    $comment->postId = $args["postId"];
-    $comment->authorName = $args["authorName"];
-    $comment->body = $args["body"];
-    $comment->save();
-
-    return $comment->toArray();
+    return $user;
 });
+
+$gql->addMutation("createPost",
+    ["userId" => "Int!", "title" => "String!", "body" => "String!", "published" => "Boolean"],
+    "Post",
+    function ($root, $args, $ctx) use ($db, $postOut) {
+        if ($db->fetchOne("SELECT id FROM users WHERE id = ?", [$args["userId"]]) === null) {
+            throw new \RuntimeException("User not found");
+        }
+        $result = $db->insert("posts", [
+            "user_id" => $args["userId"],
+            "title" => $args["title"],
+            "body" => $args["body"],
+            "published" => !empty($args["published"]) ? 1 : 0,
+        ]);
+        return $postOut($db->fetchOne("SELECT * FROM posts WHERE id = ?", [$result->lastId]));
+    });
+
+$gql->addMutation("addComment",
+    ["postId" => "Int!", "authorName" => "String!", "body" => "String!"],
+    "Comment",
+    function ($root, $args, $ctx) use ($db, $commentOut) {
+        if ($db->fetchOne("SELECT id FROM posts WHERE id = ?", [$args["postId"]]) === null) {
+            throw new \RuntimeException("Post not found");
+        }
+        $result = $db->insert("comments", [
+            "post_id" => $args["postId"],
+            "author_name" => $args["authorName"],
+            "body" => $args["body"],
+        ]);
+        return $commentOut($db->fetchOne("SELECT * FROM comments WHERE id = ?", [$result->lastId]));
+    });
+
+$gql->register();
 ```
 
-**Expected output for `{ posts { id title author { name } commentCount } }`:**
+**Expected output for `{ posts { id title author { name } commentCount } }`** after the `createPost` call, with one comment on the first post:
 
 ```json
 {
@@ -822,207 +825,199 @@ GraphQL::resolve("Mutation", "addComment", function ($root, $args) {
 
 ---
 
-## 13. Input Validation
+## 13. Validation
 
-Tina4's GraphQL engine validates every argument against its declared type before your resolver runs. You never need to check whether a required argument is present or whether a string arrived where an integer was expected -- the engine rejects the query before your code executes.
+The engine checks a query against the schema before any resolver runs. If a check fails, no resolver is called and the client gets a clean error.
 
-The built-in validator covers:
+### Arguments
 
-- **Non-null enforcement** -- Arguments marked with `!` must be present and non-null.
-- **Scalar type checking** -- `Int`, `Float`, `String`, `Boolean`, and `ID` values are verified against their declared type.
-- **Type coercion** -- When safe, the engine coerces compatible values automatically (e.g., an integer `42` passed to a `Float` field becomes `42.0`, or a string `"7"` passed to an `Int` field becomes `7`).
-- **List item validation** -- For `[Int!]!` arguments, the engine checks that the value is a list, that no item is null, and that every item is an integer.
+- **Non-null enforcement**: `Int!` means the argument cannot be missing, null or empty
+- **Scalar type checking**: `Int` must be numeric, `Boolean` must be bool, `String` must be scalar
+- **Type coercion**: the string `"123"` passes an `Int` check and `"true"` passes a `Boolean` check. The resolver still receives them as strings
+- **List item validation**: `[Int!]` checks each item in the list
 
-### Example: Missing Required Argument
-
-Suppose you define a query that requires an `id`:
-
-```php
-<?php
-use Tina4\GraphQL;
-
-GraphQL::resolve("Query", "user", function ($root, $args) {
-    $user = new User();
-    $user->load($args["id"]);
-    return empty($user->id) ? null : $user->toArray();
-});
-```
-
-With the schema declaring `user(id: ID!): User`, sending a query without the required argument:
+Query with a missing required argument:
 
 ```graphql
-{
-  user {
-    name
-    email
-  }
-}
+{ product { id name } }
 ```
 
-Returns an error before the resolver runs:
+Response:
 
 ```json
 {
+  "data": { "product": null },
   "errors": [
-    {
-      "message": "Argument 'id' of type 'ID!' is required but not provided.",
-      "locations": [{"line": 2, "column": 3}]
-    }
+    { "message": "Argument 'id' on field 'product' is required (type: Int!)", "path": ["product"] }
   ]
 }
 ```
 
-Your resolver never executes. No null-check needed inside the function.
+### Fields
+
+Two rules hold for every selection, at every depth:
+
+- A field must be declared on its type. Asking `Product` for a field `addType()` didn't declare gets `Cannot query field "x" on type "T".`
+- A field whose type is an object type needs its own selection of fields. Asking for `product` with no `{ ... }` gets `Field "x" of type "T" must have a selection of subfields.`
+
+```graphql
+{ products { id secret } }
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    { "message": "Cannot query field \"secret\" on type \"Product\"." }
+  ]
+}
+```
+
+```graphql
+{ product(id: 1) }
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    { "message": "Field \"product\" of type \"Product\" must have a selection of subfields." }
+  ]
+}
+```
+
+So the response only ever holds fields the type declares, whatever the resolver returned. A resolver can return a whole row from `SELECT *`, and the columns the type leaves out stay on the server.
 
 ---
 
 ## 14. Field-Level Auth Directives
 
-Tina4 supports three directives that control field-level access in your GraphQL schema:
+Control access to individual fields using directives. No middleware setup, no wrapper functions: add a directive to the query and Tina4 checks the context.
 
-| Directive | Effect |
-|-----------|--------|
-| `@auth` | Field resolves only when `ctx["user"]` is present (any authenticated user) |
-| `@role(role: "admin")` | Field resolves only when `ctx["user"]["role"]` matches the specified role |
-| `@guest` | Field resolves only when `ctx["user"]` is absent (unauthenticated visitors) |
+### Available Directives
+
+| Directive | Meaning |
+|-----------|---------|
+| `@auth` | Field requires any authenticated user (`$ctx["user"]` is set) |
+| `@role(role: "admin")` | Field requires a specific role (`$ctx["user"]["role"]` matches) |
+| `@guest` | Field is only accessible to unauthenticated users |
 
 ### Passing Auth Context
 
-Pass user information through the context parameter of `execute()`:
+The directives read `user` from the context. The built-in route only puts `request` there, so serve the queries that use directives from a route of your own that adds the user:
 
 ```php
-<?php
-$result = $gql->execute($query, $variables, [
-    'user' => ['id' => 1, 'role' => 'admin']
-]);
+$gql->addType("Employee", ["name" => "String", "salary" => "Float"]);
+$gql->addQuery("employees", [], "[Employee]", fn($root, $args, $ctx) => [["name" => "Alice", "salary" => 52000.0]]);
+$gql->addQuery("profile", [], "String", fn($root, $args, $ctx) => "your profile");
+$gql->addQuery("registrationBanner", [], "String", fn($root, $args, $ctx) => "Sign up today");
+
+\Tina4\Router::post("/api/graphql", function (\Tina4\Request $request, \Tina4\Response $response) use ($gql) {
+    $body = is_array($request->body) ? $request->body : [];
+    $context = ["request" => $request, "user" => $request->user];
+    $result = $gql->execute((string) ($body["query"] ?? ""), $body["variables"] ?? [], $context);
+    return $response->json($result);
+});
 ```
 
-When no user is logged in, pass an empty context or omit the `user` key:
+PHP secures a POST route by default, so this one answers 401 without a bearer token. With a valid token, `$request->user` holds the token's payload, and `@role` compares its `role` key.
 
-```php
-<?php
-$result = $gql->execute($query, $variables, []);
-```
-
-### Schema Example
+### Using Directives in Queries
 
 ```graphql
-type User {
-    id: ID!
-    name: String!
-    email: String! @auth
-    role: String! @role(role: "admin")
-}
+# Only authenticated users can see this field
+{ profile @auth }
 
-type Query {
-    me: User @auth
-    publicStats: Stats @guest
-    users: [User!]! @role(role: "admin")
-}
+# Only admins can see salary
+{ employees { name salary @role(role: "admin") } }
+
+# Only guests see the registration prompt
+{ registrationBanner @guest }
 ```
 
-### Behavior on Failed Auth
-
-When a directive check fails, the field resolves to `null` silently -- no error is added to the response. The rest of the query executes normally. This prevents leaking information about which fields exist behind authentication.
-
-For example, if a non-admin user queries:
-
-```graphql
-{
-  users {
-    name
-    email
-    role
-  }
-}
-```
-
-The response is:
+When a directive check fails, the field is left out of the response. No error is added; the field simply doesn't appear, as if it doesn't exist for that user. With a token whose payload has `"role": "staff"`, `{ profile @auth employees { name salary @role(role: "admin") } }` returns:
 
 ```json
 {
   "data": {
-    "users": null
+    "profile": "your profile",
+    "employees": [{"name": "Alice"}]
   }
 }
 ```
-
-No error message. No hint that the field requires admin access. The field is simply excluded.
 
 ---
 
 ## 15. Gotchas
 
-### 1. Schema File Not Found
+### 1. 415 Unsupported Media Type
 
-**Problem:** Queries return errors about unknown types or fields.
+**Problem:** Every request comes back 415 with `GraphQL requires a Content-Type of application/json`.
 
-**Cause:** The `.graphql` file is not in `src/graphql/`, or has a syntax error that prevents parsing.
+**Cause:** The client sent the query as `text/plain`, a form, or with no `Content-Type` at all.
 
-**Fix:** Make sure schema files are in `src/graphql/` and end with `.graphql`. Check for syntax errors -- a missing `!` or unmatched brace will cause the entire schema to fail silently.
+**Fix:** Send `Content-Type: application/json` and a JSON body. A `; charset=utf-8` after it is fine.
 
-### 2. Resolver Not Called
+### 2. Cannot Query Field
 
-**Problem:** A query returns `null` even though data exists.
+**Problem:** A query fails with `Cannot query field "x" on type "T".`
 
-**Cause:** The resolver is not registered, or the type/field names do not match the schema exactly. GraphQL is case-sensitive.
+**Cause:** The field isn't in the type's `addType()` declaration, or its name is spelt differently. GraphQL is case-sensitive.
 
-**Fix:** Verify that `GraphQL::resolve("Query", "products", ...)` matches `type Query { products: ... }` exactly. Check capitalization.
+**Fix:** Add the field to the type, or correct the query. Returning the value from the resolver isn't enough - the type decides what a client may ask for.
 
-### 3. Nested Resolver Returns Wrong Data
+### 3. Must Have a Selection of Subfields
 
-**Problem:** `post.author` returns the entire post instead of the user.
+**Problem:** A query fails with `Field "x" of type "T" must have a selection of subfields.`
 
-**Cause:** The nested resolver receives the parent object as its first argument (`$post`), not a fresh model. If you return the parent instead of loading the related record, you get the wrong data.
+**Cause:** The field returns an object type, and the query didn't say which of its fields to send.
 
-**Fix:** In a nested resolver, always load the related record from the database using the foreign key from the parent:
+**Fix:** Name the fields: `{ product(id: 1) { id name } }`, not `{ product(id: 1) }`.
 
-```php
-GraphQL::resolve("Post", "author", function ($post, $args) {
-    $user = new User();
-    $user->load($post["user_id"]); // Use the foreign key from the parent
-    return $user->toArray();
-});
-```
+### 4. A Field Comes Back Null
 
-### 4. Mutation Input Not Parsed
+**Problem:** A declared field is always `null`, even though the data exists.
 
-**Problem:** `$args["input"]` is null inside a mutation resolver.
+**Cause:** The engine reads the field by its exact name off the value the resolver returned. A row with an `in_stock` column has no `inStock` key.
 
-**Cause:** The mutation signature in the schema uses an `input` type, but the client query passes arguments directly instead of wrapping them in an `input` object.
+**Fix:** Shape the row in the resolver, the way `$productOut` does, so its keys match the type's field names.
 
-**Fix:** Match the query to the schema. If the schema says `createProduct(input: ProductInput!)`, the client must send `createProduct(input: { name: "Widget", price: 9.99 })`, not `createProduct(name: "Widget", price: 9.99)`.
+### 5. Undefined Variable in a Resolver
 
-### 5. N+1 Query Problem
+**Problem:** A resolver fails, and with `TINA4_DEBUG=true` the error reads `Undefined variable $db`.
 
-**Problem:** Loading 50 posts with their authors generates 51 database queries (1 for posts + 50 for authors).
+**Cause:** A PHP closure doesn't see the variables around it unless its `use (...)` list names them.
 
-**Cause:** Each nested resolver runs independently. When you resolve `author` for each post, that is one query per post.
+**Fix:** Add the variable to the closure: `function ($root, $args, $ctx) use ($db) { ... }`.
 
-**Fix:** Use data loader patterns or batch loading. For simple cases, you can pre-load all related records in the parent resolver and pass them down. Check `$ctx["__selections"]` to see which nested fields the client requested -- if `author` is not in the selection set, skip the join. For ORM queries, use the `include` parameter to eager-load relationships in a single query. For complex cases, consider using the REST API with eager loading instead of GraphQL for that particular endpoint.
+### 6. N+1 Query Problem
 
-### 6. GraphQL Playground Returns 404
+**Problem:** Loading 50 posts with their authors generates 101 database queries (1 for the posts, plus an author and a comments query per post).
 
-**Problem:** `/graphql/playground` returns a 404 error.
+**Cause:** `$postOut` loads the relations one post at a time.
 
-**Cause:** `TINA4_DEBUG` is set to `false`. The playground is only available in debug mode.
+**Fix:** Load the relations for all the posts in one query each (`WHERE post_id IN (...)`) and attach them in PHP. The engine also puts the field's sub-selection in `$ctx["__selections"]`, so a resolver can skip loading a relation the client didn't ask for.
 
-**Fix:** Set `TINA4_DEBUG=true` in your `.env` file. The playground is intentionally disabled in production.
+### 7. 401 After Securing the Route
 
-### 7. Type Mismatch Between Schema and Resolver
+**Problem:** Requests that worked now get a 401.
 
-**Problem:** A field declared as `Int!` in the schema receives a string from the resolver, causing a type error.
+**Cause:** `$gql->register()->secure()` requires a bearer token on every request.
 
-**Cause:** PHP does not enforce types as strictly as GraphQL. If your resolver returns `"42"` (a string) for an `Int!` field, GraphQL rejects it.
+**Fix:** Send `Authorization: Bearer <token>`, or drop `->secure()` and check the caller in the resolvers that need it.
 
-**Fix:** The input validation layer (see section 13) now coerces compatible types automatically -- a string `"42"` passed as an argument to an `Int` parameter is converted before your resolver runs. However, resolver *return values* still need correct types. Cast values explicitly with `(int)`, `(float)`, `(bool)`:
+### 8. Errors Say "Internal server error"
 
-```php
-return [
-    "id" => (int) $product->id,
-    "price" => (float) $product->price,
-    "inStock" => (bool) $product->inStock
-];
-```
+**Problem:** A resolver throws `new \RuntimeException("User not found")`, but the client sees `Internal server error`.
 
-The `toArray()` method handles this automatically for model properties with type declarations, but computed or derived fields need manual casting.
+**Cause:** Outside debug mode the engine logs the real message and sends the client a generic one, so a database error can't leak through a resolver.
+
+**Fix:** That's the intended behaviour in production. With `TINA4_DEBUG=true` the client sees the resolver's own message. To send a message on purpose, return it as data - the way `deleteProduct` returns `["success" => false, "message" => "Product not found"]`.
+
+### 9. Type Mismatch Between Schema and Resolver
+
+**Problem:** A field declared as `Int` receives a string from the resolver.
+
+**Cause:** A database driver may hand a number back as a string, and the engine checks argument types, not the values a resolver returns.
+
+**Fix:** Cast in the resolver, the way `$productOut` uses `(int)`, `(float)` and `(bool)`.

@@ -399,18 +399,21 @@ end
 Tina4 includes a built-in GraphQL engine. No external gems.
 
 ```ruby
-schema = Tina4::GraphQLSchema.new
-gql = Tina4::GraphQL.new(schema)
-gql.register_route  # POST /graphql, GET /graphql (playground)
+gql = Tina4::GraphQL.new
+gql.schema.add_type("User", { "id" => "Int", "name" => "String", "email" => "String" })
+gql.schema.add_query("users", { "limit" => "Int" }, "[User]") do |root, args, ctx|
+  Tina4.database.fetch("SELECT * FROM users ORDER BY id", [], limit: args["limit"] || 10)
+end
+gql.register_route  # POST /graphql (JSON only), GET /graphql (queries, GraphiQL page)
 ```
 
-POST queries to `/graphql`, or visit it in a browser for the GraphiQL IDE.
+POST JSON queries to `/graphql`. Any other `Content-Type` gets a 415, and a field the type doesn't declare is refused with `Cannot query field "x" on type "T".` A GET runs queries from the `query` parameter, never mutations, and a GET with no query sends the GraphiQL page, which needs `TINA4_CSP` to allow `https://unpkg.com`. Both routes are public; chain `.secure` onto what `register_route` returns to lock the GET.
 
 ```graphql
-{ users(limit: 5) { id name email } }
+{ users(limit: 2) { id name email } }
 ```
 
-[Full details](22-graphql.md) on manual schema definition, mutations, variables, fragments, and programmatic usage.
+[Full details](22-graphql.md) on schemas, mutations, variables, securing the routes, and directives.
 
 ### Localization (i18n) <a href="#localization" id="localization"></a>
 

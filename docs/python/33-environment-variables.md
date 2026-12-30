@@ -356,8 +356,8 @@ The app-facing `Ai` client and the developer dashboard share the `TINA4_AI_*` na
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_GRAPHQL_ENDPOINT` | `/graphql` | URL path the GraphQL handler is mounted on. POST serves queries, GET serves the GraphiQL IDE. |
-| `TINA4_GRAPHQL_AUTO_SCHEMA` | `true` | When `true`, the framework auto-builds the GraphQL schema from every registered ORM model on boot. Set `false` if you want to define the schema manually with `gql.schema.add_type(...)`. |
+| `TINA4_GRAPHQL_ENDPOINT` | `/graphql` | Path `gql.register_route()` mounts the GraphQL route on when it's called without a path. The route answers POST only. |
+| `TINA4_GRAPHQL_AUTO_SCHEMA` | `true` | When `false`, `gql.auto_register(...)` registers no ORM models and returns 0. `gql.schema.from_orm()` doesn't read it. |
 | `TINA4_GRAPHQL_MAX_NODES` | `1000` | Maximum nodes a single query may request before the handler rejects it. Caps query cost against a deeply nested or aliased request. Set `0` to disable the limit. |
 
 ---

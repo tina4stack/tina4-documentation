@@ -30,100 +30,176 @@ REST is still great for simple APIs. GraphQL shines when clients have diverse da
 
 ## 3. Enabling GraphQL
 
-GraphQL is available by default in Tina4. The engine serves requests at `/graphql`. If you want to change the endpoint, set it in `.env`:
+The engine ships with the framework, but it won't answer a request until you give it a route. Create `src/routes/graphql.py`:
 
-```bash
-TINA4_GRAPHQL_ENDPOINT=/graphql
+```python
+from tina4_python.graphql import GraphQL
+
+gql = GraphQL()
+gql.schema.add_query("hello", {}, "String", lambda root, args, ctx: "Hello from Tina4")
+gql.register_route()
 ```
 
-To verify it is working, start the server and send a test query:
+Every file in `src/routes/` loads at startup, so the route is there the moment the server comes up. `register_route()` will mount `POST /graphql`. If you pass a path, it uses that one. If you don't, it reads `TINA4_GRAPHQL_ENDPOINT` from `.env`, and if that isn't set either, it falls back to `/graphql`:
+
+```python
+gql.register_route("/api/graphql")   # POST /api/graphql
+```
+
+```bash
+TINA4_GRAPHQL_ENDPOINT=/api/graphql
+```
+
+Start the server and send a query:
 
 ```bash
 curl -X POST http://localhost:7146/graphql \
   -H "Content-Type: application/json" \
-  -d '{"query": "{ __schema { queryType { name } } }"}'
+  -d '{"query": "{ hello }"}'
 ```
 
 ```json
 {
   "data": {
-    "__schema": {
-      "queryType": {
-        "name": "Query"
-      }
-    }
+    "hello": "Hello from Tina4"
   }
 }
 ```
 
-If you see that response, GraphQL is running.
+### What the Route Accepts
+
+When a request reaches the route, it will look at the `Content-Type` header first. It takes the media type - the part before any `;`, trimmed and compared without regard to case - and if that isn't exactly `application/json`, the route answers 415 and no resolver runs:
+
+```bash
+curl -X POST http://localhost:7146/graphql \
+  -H "Content-Type: text/plain" \
+  -d '{"query": "{ hello }"}'
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    {"message": "GraphQL requires a Content-Type of application/json"}
+  ]
+}
+```
+
+`application/json; charset=utf-8` and `Application/JSON` both pass. If the media type is right, the route will read `query` and `variables` from the body, run them with a context of `{"request": request}`, and send back the `{"data": ..., "errors": [...]}` envelope. It only answers POST: a GET to `/graphql` gets a 405.
+
+The route is public, so a caller doesn't need a token. Section 9 shows how to lock it.
 
 ---
 
 ## 4. Defining a Schema
 
-A GraphQL schema defines the types of data your API can return and the queries and mutations clients can execute.
+A GraphQL schema defines the types of data your API can return and the queries and mutations clients can execute. In Tina4 you declare it in code, on `gql.schema`.
 
-Create `src/graphql/schema.graphql`:
+The examples read a `products` table like the one from Chapter 5:
 
-```graphql
-type Product {
-    id: Int!
-    name: String!
-    category: String!
-    price: Float!
-    inStock: Boolean!
-    createdAt: String
-}
-
-type Query {
-    products: [Product!]!
-    product(id: Int!): Product
-}
+```sql
+CREATE TABLE products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Uncategorized',
+    price REAL NOT NULL DEFAULT 0.00,
+    in_stock INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
-This schema says:
+Declare the type the queries will return:
 
-- A `Product` has six fields. The `!` means the field is non-nullable.
-- The `Query` type has two operations: `products` returns a list of products, and `product(id)` returns a single product (or null if not found).
+```python
+gql.schema.add_type("Product", {
+    "id": "Int",
+    "name": "String",
+    "category": "String",
+    "price": "Float",
+    "inStock": "Boolean",
+    "createdAt": "String",
+})
+```
 
-Tina4 auto-discovers `.graphql` files in `src/graphql/`. You do not need to register them.
+Each key is a field a client may ask for, and each value is its GraphQL type. The engine will check every query against these fields before a resolver runs, so a field you leave out here can't be asked for (Section 13).
 
 ---
 
 ## 5. Writing Resolvers
 
-A resolver is the function that runs when a query or mutation is executed. Resolvers live in `src/graphql/` as Python files.
+A query is a name, its arguments, its return type, and the function that resolves it: `add_query(name, args, return_type, resolver)`. The engine will call the resolver with three arguments: `root` (the parent value, `None` for a top-level field), `args` (the arguments, with variables filled in) and `ctx` (the context, which carries `request` through the built-in route).
 
-Create `src/graphql/resolvers.py`:
+Here is `src/routes/graphql.py` with the products queries:
 
 ```python
+from tina4_python.database import Database
 from tina4_python.graphql import GraphQL
 
-# Resolve the "products" query
-@GraphQL.resolve("Query", "products")
-async def resolve_products(root, args):
-    products = Product.where("1=1")
-    return [p.to_dict() for p in products]
+db = Database()
+gql = GraphQL()
 
 
-# Resolve the "product" query
-@GraphQL.resolve("Query", "product")
-async def resolve_product(root, args):
-    product = Product.find(args["id"])
-
-    if product is None:
+def product_out(row):
+    """Shape a products row for the Product type."""
+    if row is None:
         return None
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "category": row["category"],
+        "price": row["price"],
+        "inStock": bool(row["in_stock"]),
+        "createdAt": row["created_at"],
+    }
 
-    return product.to_dict()
+
+gql.schema.add_type("Product", {
+    "id": "Int",
+    "name": "String",
+    "category": "String",
+    "price": "Float",
+    "inStock": "Boolean",
+    "createdAt": "String",
+})
+
+
+def resolve_products(root, args, ctx):
+    rows = db.fetch("SELECT * FROM products ORDER BY id")
+    return [product_out(row) for row in rows]
+
+
+def resolve_product(root, args, ctx):
+    row = db.fetch_one("SELECT * FROM products WHERE id = ?", [args["id"]])
+    return product_out(row)
+
+
+gql.schema.add_query("products", {}, "[Product]", resolve_products)
+gql.schema.add_query("product", {"id": "Int!"}, "Product", resolve_product)
+
+gql.register_route()
 ```
 
-The `@GraphQL.resolve()` decorator takes two arguments:
+`Database()` reads `TINA4_DATABASE_URL` from `.env`. The engine won't rename or convert anything for you: when a query asks for `inStock`, it will read `inStock` off the dict the resolver returned. That's why `product_out()` turns the `in_stock` column into an `inStock` boolean.
 
-1. **Type name** -- The GraphQL type this resolver belongs to (`Query`, `Mutation`, or a custom type).
-2. **Field name** -- The field within the type this resolver handles.
+Resolvers are plain functions. The engine calls them without awaiting, so an `async def` resolver would hand back an unawaited coroutine instead of data.
 
-The resolver function receives `root` (the parent value, if any) and `args` (the query arguments).
+To see the schema you've built, print `gql.schema_sdl()`:
+
+```graphql
+type Product {
+  id: Int
+  name: String
+  category: String
+  price: Float
+  inStock: Boolean
+  createdAt: String
+}
+
+type Query {
+  products: [Product]
+  product(id: Int!): Product
+}
+```
 
 ### Testing the Queries
 
@@ -192,114 +268,72 @@ curl -X POST http://localhost:7146/graphql \
 
 ## 6. Mutations
 
-Mutations are how clients create, update, or delete data. They are defined in the schema alongside queries.
+Mutations are how clients create, update, or delete data. They're declared next to the queries with `add_mutation()`, which takes the same four arguments as `add_query()`.
 
-Update `src/graphql/schema.graphql`:
-
-```graphql
-type Product {
-    id: Int!
-    name: String!
-    category: String!
-    price: Float!
-    inStock: Boolean!
-    createdAt: String
-}
-
-input ProductInput {
-    name: String!
-    category: String
-    price: Float!
-    inStock: Boolean
-}
-
-input ProductUpdateInput {
-    name: String
-    category: String
-    price: Float
-    inStock: Boolean
-}
-
-type DeleteResult {
-    success: Boolean!
-    message: String!
-}
-
-type Query {
-    products: [Product!]!
-    product(id: Int!): Product
-    productsByCategory(category: String!): [Product!]!
-}
-
-type Mutation {
-    createProduct(input: ProductInput!): Product!
-    updateProduct(id: Int!, input: ProductUpdateInput!): Product
-    deleteProduct(id: Int!): DeleteResult!
-}
-```
-
-Key concepts:
-
-- **`input` types** define the shape of data the client sends. They are like regular types but used for arguments.
-- **`Mutation` type** lists all write operations. By convention, mutations are named with verbs: `createProduct`, `updateProduct`, `deleteProduct`.
-- Fields in `ProductUpdateInput` are all optional (no `!`) because the client may only want to update one field.
-
-### Mutation Resolvers
-
-Add to `src/graphql/resolvers.py`:
+Add to `src/routes/graphql.py`, above the `gql.register_route()` line:
 
 ```python
-@GraphQL.resolve("Mutation", "createProduct")
-async def resolve_create_product(root, args):
-    input_data = args["input"]
-
-    product = Product()
-    product.name = input_data["name"]
-    product.category = input_data.get("category", "Uncategorized")
-    product.price = float(input_data["price"])
-    product.in_stock = bool(input_data.get("inStock", True))
-    product.save()
-
-    return product.to_dict()
+gql.schema.add_type("DeleteResult", {"success": "Boolean", "message": "String"})
 
 
-@GraphQL.resolve("Mutation", "updateProduct")
-async def resolve_update_product(root, args):
-    product = Product.find(args["id"])
-
-    if product is None:
-        return None
-
-    input_data = args["input"]
-    if "name" in input_data:
-        product.name = input_data["name"]
-    if "category" in input_data:
-        product.category = input_data["category"]
-    if "price" in input_data:
-        product.price = float(input_data["price"])
-    if "inStock" in input_data:
-        product.in_stock = bool(input_data["inStock"])
-    product.save()
-
-    return product.to_dict()
+def resolve_create_product(root, args, ctx):
+    result = db.insert("products", {
+        "name": args["name"],
+        "category": args.get("category") or "Uncategorized",
+        "price": float(args["price"]),
+        "in_stock": 1 if args.get("inStock", True) else 0,
+    })
+    db.commit()
+    row = db.fetch_one("SELECT * FROM products WHERE id = ?", [result.last_id])
+    return product_out(row)
 
 
-@GraphQL.resolve("Mutation", "deleteProduct")
-async def resolve_delete_product(root, args):
-    product = Product.find(args["id"])
+def resolve_update_product(root, args, ctx):
+    changes = {}
+    if "name" in args:
+        changes["name"] = args["name"]
+    if "category" in args:
+        changes["category"] = args["category"]
+    if "price" in args:
+        changes["price"] = float(args["price"])
+    if "inStock" in args:
+        changes["in_stock"] = 1 if args["inStock"] else 0
+    if changes:
+        db.update("products", changes, "id = ?", [args["id"]])
+        db.commit()
+    row = db.fetch_one("SELECT * FROM products WHERE id = ?", [args["id"]])
+    return product_out(row)
 
-    if product is None:
+
+def resolve_delete_product(root, args, ctx):
+    row = db.fetch_one("SELECT id FROM products WHERE id = ?", [args["id"]])
+    if row is None:
         return {"success": False, "message": "Product not found"}
-
-    product.delete()
+    db.delete("products", "id = ?", [args["id"]])
+    db.commit()
     return {"success": True, "message": "Product deleted"}
 
 
-@GraphQL.resolve("Query", "productsByCategory")
-async def resolve_products_by_category(root, args):
-    products = Product.where("category = ?", [args["category"]])
-    return [p.to_dict() for p in products]
+def resolve_products_by_category(root, args, ctx):
+    rows = db.fetch("SELECT * FROM products WHERE category = ? ORDER BY id", [args["category"]])
+    return [product_out(row) for row in rows]
+
+
+gql.schema.add_mutation("createProduct",
+                        {"name": "String!", "category": "String", "price": "Float!", "inStock": "Boolean"},
+                        "Product", resolve_create_product)
+gql.schema.add_mutation("updateProduct",
+                        {"id": "Int!", "name": "String", "category": "String", "price": "Float", "inStock": "Boolean"},
+                        "Product", resolve_update_product)
+gql.schema.add_mutation("deleteProduct", {"id": "Int!"}, "DeleteResult", resolve_delete_product)
+gql.schema.add_query("productsByCategory", {"category": "String!"}, "[Product]", resolve_products_by_category)
 ```
+
+Key points:
+
+- A `!` on an argument type makes it required. The engine will refuse the call before the resolver runs if it's missing (Section 13).
+- `updateProduct` takes every field as optional, so a client can change one field and leave the rest alone. The resolver only writes the arguments that arrived.
+- By convention, mutations are named with verbs: `createProduct`, `updateProduct`, `deleteProduct`.
 
 ### Testing Mutations
 
@@ -309,7 +343,7 @@ Create a product:
 curl -X POST http://localhost:7146/graphql \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { createProduct(input: { name: \"Desk Lamp\", category: \"Office\", price: 39.99 }) { id name price } }"
+    "query": "mutation { createProduct(name: \"Desk Lamp\", category: \"Office\", price: 39.99) { id name price } }"
   }'
 ```
 
@@ -331,7 +365,7 @@ Update a product:
 curl -X POST http://localhost:7146/graphql \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { updateProduct(id: 4, input: { price: 44.99, inStock: false }) { id name price inStock } }"
+    "query": "mutation { updateProduct(id: 4, price: 44.99, inStock: false) { id name price inStock } }"
   }'
 ```
 
@@ -375,89 +409,64 @@ curl -X POST http://localhost:7146/graphql \
 
 The real power of GraphQL: traversing relationships in a single query. Authors, posts, comments -- all in one request.
 
-Update `src/graphql/schema.graphql`:
-
-```graphql
-type User {
-    id: Int!
-    name: String!
-    email: String!
-    posts: [Post!]!
-}
-
-type Post {
-    id: Int!
-    title: String!
-    body: String!
-    published: Boolean!
-    author: User!
-    comments: [Comment!]!
-    commentCount: Int!
-}
-
-type Comment {
-    id: Int!
-    authorName: String!
-    body: String!
-    post: Post!
-}
-
-type Query {
-    posts: [Post!]!
-    post(id: Int!): Post
-    user(id: Int!): User
-}
-
-type Mutation {
-    createPost(userId: Int!, title: String!, body: String!, published: Boolean): Post!
-    addComment(postId: Int!, authorName: String!, body: String!): Comment!
-}
-```
-
-Add resolvers for the nested types:
+When the engine reaches a nested field such as `author` inside a post, it won't call another resolver. It reads `author` off the post the top-level resolver returned and applies the nested selection to that. So the resolver returns each post with its relations attached:
 
 ```python
-@GraphQL.resolve("Query", "posts")
-async def resolve_posts(root, args):
-    posts, count = Post.where("published = ?", [1])
-    return [p.to_dict() for p in posts]
+gql.schema.add_type("User", {"id": "Int", "name": "String", "email": "String", "posts": "[Post]"})
+gql.schema.add_type("Post", {
+    "id": "Int",
+    "title": "String",
+    "body": "String",
+    "published": "Boolean",
+    "author": "User",
+    "comments": "[Comment]",
+    "commentCount": "Int",
+    "createdAt": "String",
+})
+gql.schema.add_type("Comment", {"id": "Int", "authorName": "String", "body": "String", "createdAt": "String"})
 
 
-@GraphQL.resolve("Query", "post")
-async def resolve_post(root, args):
-    post = Post.find(args["id"])
-    return post.to_dict() if post else None
+def user_out(row):
+    return {"id": row["id"], "name": row["name"], "email": row["email"]} if row else None
 
 
-# Resolve Post.author (nested field)
-@GraphQL.resolve("Post", "author")
-async def resolve_post_author(post, args):
-    user = User.find(post["user_id"])
-    return user.to_dict() if user else None
+def comment_out(row):
+    return {
+        "id": row["id"],
+        "authorName": row["author_name"],
+        "body": row["body"],
+        "createdAt": row["created_at"],
+    }
 
 
-# Resolve Post.comments (nested field)
-@GraphQL.resolve("Post", "comments")
-async def resolve_post_comments(post, args):
-    comments, count = Comment.where("post_id = ?", [post["id"]])
-    return [c.to_dict() for c in comments]
+def post_out(row):
+    """A post with its author and comments attached."""
+    if row is None:
+        return None
+    comments = [comment_out(c) for c in db.fetch(
+        "SELECT * FROM comments WHERE post_id = ? ORDER BY id", [row["id"]])]
+    author = user_out(db.fetch_one("SELECT * FROM users WHERE id = ?", [row["user_id"]]))
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "body": row["body"],
+        "published": bool(row["published"]),
+        "author": author,
+        "comments": comments,
+        "commentCount": len(comments),
+        "createdAt": row["created_at"],
+    }
 
 
-# Resolve Post.commentCount (computed field)
-@GraphQL.resolve("Post", "commentCount")
-async def resolve_post_comment_count(post, args):
-    comments, count = Comment.where("post_id = ?", [post["id"]])
-    return count
+def resolve_posts(root, args, ctx):
+    rows = db.fetch("SELECT * FROM posts WHERE published = 1 ORDER BY id")
+    return [post_out(row) for row in rows]
 
 
-# Resolve User.posts (nested field)
-@GraphQL.resolve("User", "posts")
-async def resolve_user_posts(user, args):
-    posts, count = Post.where("user_id = ?", [user["id"]])
-    return [p.to_dict() for p in posts]
+gql.schema.add_query("posts", {}, "[Post]", resolve_posts)
 ```
 
-Now clients can query across relationships in a single request:
+The `users`, `posts` and `comments` tables are in the Solution (Section 12). Now clients can query across relationships in a single request:
 
 ```bash
 curl -X POST http://localhost:7146/graphql \
@@ -494,43 +503,94 @@ One request. Exactly the fields the client needs. No over-fetching. No under-fet
 
 ## 8. Auto-Generating Schema from ORM Models
 
-If your ORM models have `auto_crud = True`, Tina4 can auto-generate GraphQL types and basic CRUD resolvers for them. Enable this in `.env`:
+`gql.schema.from_orm()` will read an ORM class and write the type, two queries and three mutations for it. Given the `Product` model:
 
-```bash
-TINA4_GRAPHQL_AUTO_SCHEMA=true
+```python
+from tina4_python.orm import ORM, IntegerField, StringField, NumericField, BooleanField
+
+class Product(ORM):
+    table_name = "products"
+
+    id = IntegerField(primary_key=True, auto_increment=True)
+    name = StringField(required=True)
+    category = StringField(default="Uncategorized")
+    price = NumericField(default=0.0)
+    in_stock = BooleanField(default=True)
 ```
 
-With this setting, every ORM model with `auto_crud = True` automatically gets:
+```python
+from tina4_python.graphql import GraphQL
+from src.orm.product import Product
 
-- A GraphQL type with fields matching the model properties
-- A query to list all records (e.g., `products`)
-- A query to get one by ID (e.g., `product(id: Int!)`)
-- A mutation to create (e.g., `createProduct(input: ProductInput!)`)
-- A mutation to update (e.g., `updateProduct(id: Int!, input: ProductUpdateInput!)`)
-- A mutation to delete (e.g., `deleteProduct(id: Int!)`)
+gql = GraphQL()
+gql.schema.from_orm(Product)
+gql.register_route()
+```
 
-You can still define custom resolvers that override the auto-generated ones. Custom resolvers always take precedence.
+`gql.schema_sdl()` shows what it built:
+
+```graphql
+type Product {
+  id: ID
+  name: String
+  category: String
+  price: Float
+  in_stock: Boolean
+}
+
+type Query {
+  product(id: ID!): Product
+  products(limit: Int, offset: Int): [Product]
+}
+
+type Mutation {
+  createProduct(name: String, category: String, price: String, in_stock: String): Product
+  updateProduct(id: ID!, name: String, category: String, price: String, in_stock: String): Product
+  deleteProduct(id: ID!): Boolean
+}
+```
+
+- The field names are the model's own, so `in_stock` stays snake_case.
+- The query names come from the class name in lower case: `product` and `products`. `products` returns 10 rows unless the client passes `limit`.
+- The mutation arguments are all `String`, and `deleteProduct` returns `true` or `false`.
+
+```bash
+curl -X POST http://localhost:7146/graphql \
+  -H "Content-Type: application/json" \
+  -d '{"query": "{ products(limit: 2) { id name price in_stock } }"}'
+```
+
+```json
+{
+  "data": {
+    "products": [
+      {"id": 1, "name": "Wireless Keyboard", "price": 79.99, "in_stock": true},
+      {"id": 2, "name": "USB-C Hub", "price": 49.99, "in_stock": true}
+    ]
+  }
+}
+```
+
+`gql.auto_register(Product, Category)` does the same for each class it's given, unless `TINA4_GRAPHQL_AUTO_SCHEMA=false` is set in `.env` - then it registers nothing and returns 0. Anything you add with `add_query()` or `add_mutation()` under the same name afterwards replaces the generated one.
 
 ---
 
-## 9. The GraphiQL Playground
+## 9. Securing the Endpoint
 
-When `TINA4_DEBUG=true`, Tina4 serves a GraphiQL interactive playground at:
+The built-in route is public: a POST with no token reaches the engine. A resolver that needs to know who's calling can read the request from `ctx["request"]`.
 
+To require a bearer token on every GraphQL request, chain `.secure()` onto the route `register_route()` returns:
+
+```python
+gql.register_route().secure()
 ```
-http://localhost:7146/graphql/playground
-```
 
-GraphiQL gives you:
+Now a request without a token gets a 401 before the engine sees it, and a request with `Authorization: Bearer <token>` goes through. Between `.secure()` and `.no_auth()`, the last call wins.
 
-- A query editor with syntax highlighting and auto-completion
-- A documentation explorer showing all types, queries, and mutations
-- A results panel showing the response
-- Query history
+Two more checks sit in front of the engine:
 
-This is the fastest way to explore and test your GraphQL API during development. Type a query on the left, click the play button, and see the results on the right. The documentation explorer on the right sidebar shows every type, field, and argument available in your schema.
-
-GraphiQL is only available when `TINA4_DEBUG=true`. In production, it is disabled automatically.
+- **Cross-Site Request Forgery (CSRF)** - the route doesn't opt out of the CSRF middleware. With `TINA4_CSRF=true` in `.env`, a POST that carries neither a form token nor a bearer token gets a 403 with `"code": "CSRF_INVALID"`.
+- **The media type** - the 415 from Section 3. A browser will send a cross-site POST without asking the server first (a Cross-Origin Resource Sharing (CORS) preflight) only as `text/plain`, a form, or multipart. A JSON request always triggers the preflight, so a form on somebody else's site can't reach a resolver.
 
 ---
 
@@ -569,10 +629,10 @@ Build a complete GraphQL API for a blog with posts, authors, and comments.
 
 ### Requirements
 
-1. **Schema** -- Define types for `User`, `Post`, and `Comment` with the following fields:
+1. **Types** -- Declare `User`, `Post`, and `Comment` with the following fields:
 
    - `User`: id, name, email, posts (nested)
-   - `Post`: id, title, body, published, author (nested), comments (nested), commentCount (computed)
+   - `Post`: id, title, body, published, author (nested), comments (nested), commentCount (computed), createdAt
    - `Comment`: id, authorName, body, createdAt
 
 2. **Queries**:
@@ -584,7 +644,7 @@ Build a complete GraphQL API for a blog with posts, authors, and comments.
    - `createPost(userId: Int!, title: String!, body: String!, published: Boolean)` -- Create a new post
    - `addComment(postId: Int!, authorName: String!, body: String!)` -- Add a comment to a post
 
-4. Use the ORM models from Chapter 6 (User, Post, Comment).
+4. Serve it with `gql.register_route()`.
 
 ### Test with these queries:
 
@@ -614,132 +674,146 @@ curl -X POST http://localhost:7146/graphql \
 
 ## 12. Solution
 
-### Schema
+### Tables
 
-Create `src/graphql/blog_schema.graphql`:
+```sql
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL
+);
 
-```graphql
-type User {
-    id: Int!
-    name: String!
-    email: String!
-    posts: [Post!]!
-}
+CREATE TABLE posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    published INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 
-type Post {
-    id: Int!
-    title: String!
-    body: String!
-    published: Boolean!
-    author: User!
-    comments: [Comment!]!
-    commentCount: Int!
-    createdAt: String
-}
-
-type Comment {
-    id: Int!
-    authorName: String!
-    body: String!
-    createdAt: String
-}
-
-type Query {
-    posts: [Post!]!
-    post(id: Int!): Post
-    user(id: Int!): User
-}
-
-type Mutation {
-    createPost(userId: Int!, title: String!, body: String!, published: Boolean): Post!
-    addComment(postId: Int!, authorName: String!, body: String!): Comment!
-}
+CREATE TABLE comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL,
+    author_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
-### Resolvers
+### Schema and Resolvers
 
-Create `src/graphql/blog_resolvers.py`:
+Create `src/routes/graphql.py`:
 
 ```python
+from tina4_python.database import Database
 from tina4_python.graphql import GraphQL
 
+db = Database()
+gql = GraphQL()
 
-@GraphQL.resolve("Query", "posts")
-async def resolve_posts(root, args):
-    posts, count = Post.where("published = ?", [1])
-    return [p.to_dict() for p in posts]
-
-
-@GraphQL.resolve("Query", "post")
-async def resolve_post(root, args):
-    post = Post.find(args["id"])
-    return post.to_dict() if post else None
-
-
-@GraphQL.resolve("Query", "user")
-async def resolve_user(root, args):
-    user = User.find(args["id"])
-    return user.to_dict() if user else None
+gql.schema.add_type("User", {"id": "Int", "name": "String", "email": "String", "posts": "[Post]"})
+gql.schema.add_type("Post", {
+    "id": "Int",
+    "title": "String",
+    "body": "String",
+    "published": "Boolean",
+    "author": "User",
+    "comments": "[Comment]",
+    "commentCount": "Int",
+    "createdAt": "String",
+})
+gql.schema.add_type("Comment", {"id": "Int", "authorName": "String", "body": "String", "createdAt": "String"})
 
 
-@GraphQL.resolve("Post", "author")
-async def resolve_post_author(post, args):
-    user = User.find(post["user_id"])
-    return user.to_dict() if user else None
+def user_out(row):
+    return {"id": row["id"], "name": row["name"], "email": row["email"]} if row else None
 
 
-@GraphQL.resolve("Post", "comments")
-async def resolve_post_comments(post, args):
-    comments, count = Comment.where("post_id = ?", [post["id"]])
-    return [c.to_dict() for c in comments]
+def comment_out(row):
+    return {
+        "id": row["id"],
+        "authorName": row["author_name"],
+        "body": row["body"],
+        "createdAt": row["created_at"],
+    }
 
 
-@GraphQL.resolve("Post", "commentCount")
-async def resolve_post_comment_count(post, args):
-    comments, count = Comment.where("post_id = ?", [post["id"]])
-    return count
+def post_out(row):
+    """A post with its author and comments attached."""
+    if row is None:
+        return None
+    comments = [comment_out(c) for c in db.fetch(
+        "SELECT * FROM comments WHERE post_id = ? ORDER BY id", [row["id"]])]
+    author = user_out(db.fetch_one("SELECT * FROM users WHERE id = ?", [row["user_id"]]))
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "body": row["body"],
+        "published": bool(row["published"]),
+        "author": author,
+        "comments": comments,
+        "commentCount": len(comments),
+        "createdAt": row["created_at"],
+    }
 
 
-@GraphQL.resolve("User", "posts")
-async def resolve_user_posts(user, args):
-    posts, count = Post.where("user_id = ?", [user["id"]])
-    return [p.to_dict() for p in posts]
+def resolve_posts(root, args, ctx):
+    rows = db.fetch("SELECT * FROM posts WHERE published = 1 ORDER BY id")
+    return [post_out(row) for row in rows]
 
 
-@GraphQL.resolve("Mutation", "createPost")
-async def resolve_create_post(root, args):
-    user = User.find(args["userId"])
-
-    if user is None:
-        raise Exception("User not found")
-
-    post = Post()
-    post.user_id = args["userId"]
-    post.title = args["title"]
-    post.body = args["body"]
-    post.published = bool(args.get("published", False))
-    post.save()
-
-    return post.to_dict()
+def resolve_post(root, args, ctx):
+    return post_out(db.fetch_one("SELECT * FROM posts WHERE id = ?", [args["id"]]))
 
 
-@GraphQL.resolve("Mutation", "addComment")
-async def resolve_add_comment(root, args):
-    post = Post.find(args["postId"])
+def resolve_user(root, args, ctx):
+    user = user_out(db.fetch_one("SELECT * FROM users WHERE id = ?", [args["id"]]))
+    if user is not None:
+        rows = db.fetch("SELECT * FROM posts WHERE user_id = ? ORDER BY id", [args["id"]])
+        user["posts"] = [post_out(row) for row in rows]
+    return user
 
-    if post is None:
-        raise Exception("Post not found")
 
-    comment = Comment()
-    comment.post_id = args["postId"]
-    comment.author_name = args["authorName"]
-    comment.body = args["body"]
-    comment.save()
+def resolve_create_post(root, args, ctx):
+    if db.fetch_one("SELECT id FROM users WHERE id = ?", [args["userId"]]) is None:
+        raise ValueError("User not found")
+    result = db.insert("posts", {
+        "user_id": args["userId"],
+        "title": args["title"],
+        "body": args["body"],
+        "published": 1 if args.get("published") else 0,
+    })
+    db.commit()
+    return post_out(db.fetch_one("SELECT * FROM posts WHERE id = ?", [result.last_id]))
 
-    return comment.to_dict()
+
+def resolve_add_comment(root, args, ctx):
+    if db.fetch_one("SELECT id FROM posts WHERE id = ?", [args["postId"]]) is None:
+        raise ValueError("Post not found")
+    result = db.insert("comments", {
+        "post_id": args["postId"],
+        "author_name": args["authorName"],
+        "body": args["body"],
+    })
+    db.commit()
+    return comment_out(db.fetch_one("SELECT * FROM comments WHERE id = ?", [result.last_id]))
+
+
+gql.schema.add_query("posts", {}, "[Post]", resolve_posts)
+gql.schema.add_query("post", {"id": "Int!"}, "Post", resolve_post)
+gql.schema.add_query("user", {"id": "Int!"}, "User", resolve_user)
+gql.schema.add_mutation("createPost",
+                        {"userId": "Int!", "title": "String!", "body": "String!", "published": "Boolean"},
+                        "Post", resolve_create_post)
+gql.schema.add_mutation("addComment",
+                        {"postId": "Int!", "authorName": "String!", "body": "String!"},
+                        "Comment", resolve_add_comment)
+
+gql.register_route()
 ```
 
-**Expected output for `{ posts { id title author { name } commentCount } }`:**
+**Expected output for `{ posts { id title author { name } commentCount } }`** after the `createPost` call, with one comment on the first post:
 
 ```json
 {
@@ -764,41 +838,68 @@ async def resolve_add_comment(root, args):
 
 ---
 
-## 13. Input Validation
+## 13. Validation
 
-Tina4's GraphQL engine validates arguments against their declared types before the resolver runs. If validation fails, the resolver is skipped and a clean error is returned.
+The engine checks a query against the schema before any resolver runs. If a check fails, no resolver is called and the client gets a clean error.
 
-### What Gets Validated
+### Arguments
 
-- **Non-null enforcement**: `ID!` means the argument cannot be null or empty
+- **Non-null enforcement**: `Int!` means the argument cannot be missing, null or empty
 - **Scalar type checking**: `Int` must be numeric, `Boolean` must be bool, `String` must be scalar
-- **Type coercion**: string `"123"` coerces to Int `123`, string `"true"` coerces to Boolean `True`
+- **Type coercion**: the string `"123"` passes an `Int` check and `"true"` passes a `Boolean` check. The resolver still receives them as strings
 - **List item validation**: `[Int!]` checks each item in the list
 
-### Example
-
-```python
-gql.schema.add_query("user", {"id": "ID!"}, "User", lambda r, a, c: find_user(a["id"]))
-```
-
-Query with missing required argument:
+Query with a missing required argument:
 
 ```graphql
-{ user { id name } }
+{ product { id name } }
 ```
 
 Response:
 
 ```json
 {
-  "data": { "user": null },
+  "data": { "product": null },
   "errors": [
-    { "message": "Argument 'id' on field 'user' is required (type: ID!)", "path": ["user"] }
+    { "message": "Argument 'id' on field 'product' is required (type: Int!)", "path": ["product"] }
   ]
 }
 ```
 
-The resolver never runs. The client gets a clear error describing what went wrong and where.
+### Fields
+
+Two rules hold for every selection, at every depth:
+
+- A field must be declared on its type. Asking `Product` for a field `add_type()` didn't declare gets `Cannot query field "x" on type "T".`
+- A field whose type is an object type needs its own selection of fields. Asking for `product` with no `{ ... }` gets `Field "x" of type "T" must have a selection of subfields.`
+
+```graphql
+{ products { id secret } }
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    { "message": "Cannot query field \"secret\" on type \"Product\"." }
+  ]
+}
+```
+
+```graphql
+{ product(id: 1) }
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    { "message": "Field \"product\" of type \"Product\" must have a selection of subfields." }
+  ]
+}
+```
+
+So the response only ever holds fields the type declares, whatever the resolver returned. A resolver can return a whole row from `SELECT *`, and the columns the type leaves out stay on the server.
 
 ---
 
@@ -816,30 +917,33 @@ Control access to individual fields using directives. No middleware setup, no wr
 
 ### Passing Auth Context
 
-The `execute()` method accepts a `context` parameter. Pass the authenticated user from your request handler:
+The directives read `user` from the context. The built-in route only puts `request` there, so serve the queries that use directives from a route of your own that adds the user:
 
 ```python
-from tina4_python import get
-from tina4_python.graphql import GraphQL
+from tina4_python.core.router import post
 
-gql = GraphQL()
+gql.schema.add_type("Employee", {"name": "String", "salary": "Float"})
+gql.schema.add_query("employees", {}, "[Employee]",
+                     lambda root, args, ctx: [{"name": "Alice", "salary": 52000.0}])
+gql.schema.add_query("profile", {}, "String", lambda root, args, ctx: "your profile")
+gql.schema.add_query("registrationBanner", {}, "String", lambda root, args, ctx: "Sign up today")
 
-@get("/api/graphql")
-async def graphql_handler(request, response):
-    body = request.body
-    context = {}
-    if request.user:
-        context["user"] = {"id": request.user.id, "role": request.user.role}
 
-    result = gql.execute(body["query"], body.get("variables"), context)
-    return response.json(result)
+@post("/api/graphql")
+async def graphql_with_user(request, response):
+    body = request.body or {}
+    context = {"request": request, "user": request.user}
+    result = gql.execute(body.get("query", ""), body.get("variables") or {}, context)
+    return response(result)
 ```
+
+Python secures a POST route by default, so this one answers 401 without a bearer token. With a valid token, `request.user` holds the token's payload, and `@role` compares its `role` key.
 
 ### Using Directives in Queries
 
 ```graphql
 # Only authenticated users can see this field
-{ profile @auth { id name email } }
+{ profile @auth }
 
 # Only admins can see salary
 { employees { name salary @role(role: "admin") } }
@@ -848,93 +952,96 @@ async def graphql_handler(request, response):
 { registrationBanner @guest }
 ```
 
-When a directive check fails, the field returns `null` and is silently excluded from the response. No error is added; the field simply doesn't appear, as if it doesn't exist for that user.
+When a directive check fails, the field is left out of the response. No error is added; the field simply doesn't appear, as if it doesn't exist for that user. With a token whose payload has `"role": "staff"`, `{ profile @auth employees { name salary @role(role: "admin") } }` returns:
 
----
-
-## 15. Gotchas
-
-### 1. Schema File Not Found
-
-**Problem:** Queries return errors about unknown types or fields.
-
-**Cause:** The `.graphql` file is not in `src/graphql/`, or has a syntax error that prevents parsing.
-
-**Fix:** Make sure schema files are in `src/graphql/` and end with `.graphql`. Check for syntax errors -- a missing `!` or unmatched brace will cause the entire schema to fail silently.
-
-### 2. Resolver Not Called
-
-**Problem:** A query returns `null` even though data exists.
-
-**Cause:** The resolver is not registered, or the type/field names do not match the schema exactly. GraphQL is case-sensitive.
-
-**Fix:** Verify that `@GraphQL.resolve("Query", "products")` matches `type Query { products: ... }` exactly. Check capitalization.
-
-### 3. Nested Resolver Returns Wrong Data
-
-**Problem:** `post.author` returns the entire post instead of the user.
-
-**Cause:** The nested resolver receives the parent object as its first argument (`post`), not a fresh model. If you return the parent instead of loading the related record, you get the wrong data.
-
-**Fix:** In a nested resolver, always load the related record from the database using the foreign key from the parent:
-
-```python
-@GraphQL.resolve("Post", "author")
-async def resolve_post_author(post, args):
-    user = User.find(post["user_id"])  # Use the foreign key from the parent
-    return user.to_dict() if user else None
-```
-
-### 4. Mutation Input Not Parsed
-
-**Problem:** `args["input"]` is `None` inside a mutation resolver.
-
-**Cause:** The mutation signature in the schema uses an `input` type, but the client query passes arguments directly instead of wrapping them in an `input` object.
-
-**Fix:** Match the query to the schema. If the schema says `createProduct(input: ProductInput!)`, the client must send `createProduct(input: { name: "Widget", price: 9.99 })`, not `createProduct(name: "Widget", price: 9.99)`.
-
-### 5. N+1 Query Problem
-
-**Problem:** Loading 50 posts with their authors generates 51 database queries (1 for posts + 50 for authors).
-
-**Cause:** Each nested resolver runs independently. When you resolve `author` for each post, that is one query per post.
-
-**Fix:** Use the `include` parameter in your ORM queries to eager-load relationships. Tina4's GraphQL engine injects the current selection set into context as `context["__selections"]`, so `fromOrm` resolvers can detect which relationships the client requested and batch-load them:
-
-```python
-# The fromOrm resolver automatically checks __selections and eager-loads
-gql.schema.from_orm(Post)  # Generates queries that use include= when sub-fields match relationships
-```
-
-For custom resolvers, check `context.get("__selections")` and pre-load related data in a single query.
-
-### 6. GraphQL Playground Returns 404
-
-**Problem:** `/graphql/playground` returns a 404 error.
-
-**Cause:** `TINA4_DEBUG` is set to `false`. The playground is only available in debug mode.
-
-**Fix:** Set `TINA4_DEBUG=true` in your `.env` file. The playground is intentionally disabled in production.
-
-### 7. Type Mismatch Between Schema and Resolver
-
-**Problem:** A field declared as `Int!` in the schema receives a string from the resolver.
-
-**Cause:** Python's dynamic typing means your resolver might return `"42"` (a string) for an `Int!` field.
-
-**Fix:** Tina4's input validation now coerces argument types automatically (string `"123"` becomes Int `123`). For return values, `to_dict()` handles type casting for ORM model properties. For computed fields, cast explicitly:
-
-```python
-return {
-    "id": int(product.id),
-    "price": float(product.price),
-    "inStock": bool(product.in_stock)
+```json
+{
+  "data": {
+    "profile": "your profile",
+    "employees": [{"name": "Alice"}]
+  }
 }
 ```
 
 ---
 
-## 14. SOAP / WSDL Services
+## 15. Gotchas
+
+### 1. 415 Unsupported Media Type
+
+**Problem:** Every request comes back 415 with `GraphQL requires a Content-Type of application/json`.
+
+**Cause:** The client sent the query as `text/plain`, a form, or with no `Content-Type` at all.
+
+**Fix:** Send `Content-Type: application/json` and a JSON body. A `; charset=utf-8` after it is fine.
+
+### 2. Cannot Query Field
+
+**Problem:** A query fails with `Cannot query field "x" on type "T".`
+
+**Cause:** The field isn't in the type's `add_type()` declaration, or its name is spelt differently. GraphQL is case-sensitive.
+
+**Fix:** Add the field to the type, or correct the query. Returning the value from the resolver isn't enough - the type decides what a client may ask for.
+
+### 3. Must Have a Selection of Subfields
+
+**Problem:** A query fails with `Field "x" of type "T" must have a selection of subfields.`
+
+**Cause:** The field returns an object type, and the query didn't say which of its fields to send.
+
+**Fix:** Name the fields: `{ product(id: 1) { id name } }`, not `{ product(id: 1) }`.
+
+### 4. A Field Comes Back Null
+
+**Problem:** A declared field is always `null`, even though the data exists.
+
+**Cause:** The engine reads the field by its exact name off the value the resolver returned. A row with an `in_stock` column has no `inStock` key.
+
+**Fix:** Shape the row in the resolver, the way `product_out()` does, so its keys match the type's field names.
+
+### 5. An Async Resolver Returns Nothing Useful
+
+**Problem:** A field holds a coroutine instead of data, and Python warns that a coroutine was never awaited.
+
+**Cause:** The resolver is an `async def`. The engine calls resolvers without awaiting them.
+
+**Fix:** Write resolvers as plain `def` functions.
+
+### 6. N+1 Query Problem
+
+**Problem:** Loading 50 posts with their authors generates 101 database queries (1 for the posts, plus an author and a comments query per post).
+
+**Cause:** `post_out()` loads the relations one post at a time.
+
+**Fix:** Load the relations for all the posts in one query each (`WHERE post_id IN (...)`) and attach them in Python. The engine also puts the field's sub-selection in `ctx["__selections"]`, so a resolver can skip loading a relation the client didn't ask for.
+
+### 7. 401 After Securing the Route
+
+**Problem:** Requests that worked now get a 401.
+
+**Cause:** `register_route().secure()` requires a bearer token on every request.
+
+**Fix:** Send `Authorization: Bearer <token>`, or drop `.secure()` and check the caller in the resolvers that need it.
+
+### 8. Errors Say "Internal server error"
+
+**Problem:** A resolver raises `ValueError("User not found")`, but the client sees `Internal server error`.
+
+**Cause:** Outside debug mode the engine logs the real message and sends the client a generic one, so a database error can't leak through a resolver.
+
+**Fix:** That's the intended behaviour in production. With `TINA4_DEBUG=true` the client sees the resolver's own message. To send a message on purpose, return it as data - the way `deleteProduct` returns `{"success": False, "message": "Product not found"}`.
+
+### 9. Type Mismatch Between Schema and Resolver
+
+**Problem:** A field declared as `Int` receives a string from the resolver.
+
+**Cause:** Python's dynamic typing means your resolver might return `"42"` (a string) for an `Int` field. The engine checks argument types, not the values a resolver returns.
+
+**Fix:** Cast in the resolver, the way `product_out()` turns the `in_stock` column into `bool(row["in_stock"])`.
+
+---
+
+## 16. SOAP / WSDL Services
 
 ### What is SOAP?
 

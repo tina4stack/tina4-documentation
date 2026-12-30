@@ -164,7 +164,7 @@ GET routes are public, POST/PUT/PATCH/DELETE require a bearer token. JWT (HS256/
 == 📋 Swagger at /swagger
 Add an `@description` decorator to your route. Visit `/swagger`. Your API docs appear, typed, grouped, ready for your team.
 == 🪢 GraphQL Included
-Zero-dependency GraphQL engine. Point it at your ORM models, get a full schema with queries, mutations, and a GraphiQL IDE. `POST /graphql` in one line.
+Zero-dependency GraphQL engine. Point it at your ORM models, get a full schema with queries and mutations, checked against the types you declare. `POST /graphql` in one line.
 == 📬 Queues + Background Work
 File-backed by default, RabbitMQ/Kafka/MongoDB when you scale. Producer/consumer/dead-letter semantics consistent across languages. Periodic tasks via `background(fn, interval)`, no threads.
 == 🛠️ Dev Dashboard on /__dev

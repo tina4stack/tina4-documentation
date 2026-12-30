@@ -651,41 +651,44 @@ Router.post("/calculator", async (req, res) => {
 
 ### GraphQL <a href="#graphql" id="graphql"></a>
 
-Tina4 ships a built-in GraphQL endpoint. Define your schema and resolvers. The framework mounts them at `/graphql`.
+Tina4 ships a GraphQL engine with its own route. Declare the types and queries in `src/routes/graphql.ts`, and `registerRoute()` will mount them at `POST /graphql`:
 
 ```typescript
 import { GraphQL } from "tina4-nodejs";
+import { Database } from "tina4-nodejs/orm";
 
-const schema = `
-    type User {
-        id: Int
-        name: String
-        email: String
-    }
+export const gql = new GraphQL();
 
-    type Query {
-        user(id: Int!): User
-        users: [User]
-    }
-`;
+gql.addType("User", {
+    id: { type: "Int" },
+    name: { type: "String" },
+    email: { type: "String" },
+});
 
-const resolvers = {
-    Query: {
-        user: async (_: unknown, { id }: { id: number }) => {
-            return User.findById(id);
-        },
-        users: async () => {
-            return User.select("*");
-        },
-    },
-};
+gql.addQuery("user", { id: "Int!" }, "User", async (root, args) => {
+    const db = await Database.getConnection();
+    return db.fetchOne("SELECT * FROM users WHERE id = ?", [args.id]);
+});
 
-GraphQL.register({ schema, resolvers });
+gql.addQuery("users", {}, "[User]", async () => {
+    const db = await Database.getConnection();
+    return db.fetch("SELECT * FROM users ORDER BY id");
+});
+
+gql.registerRoute();   // POST /graphql
 ```
 
-Visit `http://localhost:7148/graphql` to query your API. The GraphiQL playground is available when `TINA4_DEBUG=true`.
+Import the module in `app.ts` above `startServer()`, then POST a JSON query to `http://localhost:7148/graphql`:
 
-[More details](22-graphql.md) on mutations, subscriptions, and authentication.
+```bash
+curl -X POST http://localhost:7148/graphql \
+  -H "Content-Type: application/json" \
+  -d '{"query": "{ users { id name } }"}'
+```
+
+The route is public and takes only `application/json` - any other media type gets a 415. A client can only ask for the fields `User` declares, so the rest of the row stays on the server. Chain `.secure()` onto `registerRoute()` to require a bearer token.
+
+[More details](22-graphql.md) on mutations, nested types, validation and directives.
 
 [Back to top](index.md)
 

@@ -332,8 +332,8 @@ Logs default to stdout. Set `TINA4_LOG_OUTPUT=file` plus `TINA4_LOG_FILE=app.log
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_GRAPHQL_AUTO_SCHEMA` | `true` | Auto-build a schema from registered ORM models when the dev server starts. Set `false` to require an explicit schema. |
-| `TINA4_GRAPHQL_ENDPOINT` | `/graphql` | Path the GraphQL handler is mounted on. |
+| `TINA4_GRAPHQL_AUTO_SCHEMA` | `true` | Read by the exported `graphqlAutoSchemaEnabled()` for your own start-up code. The framework doesn't act on it, and `gql.fromOrm()` doesn't check it. |
+| `TINA4_GRAPHQL_ENDPOINT` | `/graphql` | Path `gql.registerRoute()` mounts the GraphQL route on when it's called without a path. It's read when `registerRoute()` runs, so a route module imported before `startServer()` loads `.env` needs it in the real environment. The route answers POST only. |
 | `TINA4_GRAPHQL_MAX_NODES` | `1000` | Maximum nodes a single query may request before the handler rejects it. Caps query cost against a deeply nested or aliased request. Set `0` to disable the limit. |
 
 ---
