@@ -201,8 +201,8 @@ Behind a load balancer the real client IP rides in a forwarded header. Tina4 wil
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TINA4_GRAPHQL_AUTO_SCHEMA` | `true` | When `true`, the GraphQL module auto-generates a schema from registered ORM models. Set `false` to require an explicit schema. |
-| `TINA4_GRAPHQL_ENDPOINT` | `/graphql` | Path the GraphQL handler is mounted at when the caller doesn't pass an explicit path. |
+| `TINA4_GRAPHQL_AUTO_SCHEMA` | `true` | Read by `Tina4::GraphQL.auto_schema_enabled?` for your own start-up code. `schema.from_orm` doesn't check it. |
+| `TINA4_GRAPHQL_ENDPOINT` | `/graphql` | Path `gql.register_route` mounts the GraphQL routes on when it's called without a path. POST runs queries and mutations; GET runs queries only, or serves the GraphiQL page when there's no `query` parameter. |
 | `TINA4_GRAPHQL_MAX_NODES` | `1000` | Maximum nodes a single query may request before the handler rejects it. Caps query cost against a deeply nested or aliased request. Set `0` to disable the limit. |
 
 ---

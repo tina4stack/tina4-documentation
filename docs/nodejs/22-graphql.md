@@ -30,97 +30,181 @@ REST is still great for simple APIs. GraphQL shines when clients have diverse da
 
 ## 3. Enabling GraphQL
 
-GraphQL is available by default in Tina4. The engine serves requests at `/graphql`. If you want to change the endpoint, set it in `.env`:
+The engine ships with the framework, but it won't answer a request until you give it a route. Create `src/routes/graphql.ts`:
 
-```bash
-TINA4_GRAPHQL_ENDPOINT=/graphql
+```typescript
+import { GraphQL } from "tina4-nodejs";
+
+export const gql = new GraphQL();
+gql.addQuery("hello", {}, "String", () => "Hello from Tina4");
+gql.registerRoute();
 ```
 
-To verify it is working, start the server and send a test query:
+Route discovery only loads method-named files (`get.ts`, `post.ts`, ...), so register the module in `app.ts`, above `startServer()`, the way Chapter 1 does:
+
+```typescript
+import "./src/routes/graphql.js";
+import { startServer } from "tina4-nodejs";
+
+startServer();
+```
+
+`registerRoute()` will mount `POST /graphql`. If you pass a path, it uses that one. If you don't, it reads `TINA4_GRAPHQL_ENDPOINT`, and if that isn't set either, it falls back to `/graphql`:
+
+```typescript
+gql.registerRoute("/api/graphql");   // POST /api/graphql
+```
+
+The environment variable is read when `registerRoute()` runs. `startServer()` loads `.env`, and the route module was imported before it, so a `TINA4_GRAPHQL_ENDPOINT` line in `.env` comes too late. Pass the path, or set the variable in the shell that starts the server:
+
+```bash
+export TINA4_GRAPHQL_ENDPOINT=/api/graphql
+```
+
+Start the server and send a query:
 
 ```bash
 curl -X POST http://localhost:7148/graphql \
   -H "Content-Type: application/json" \
-  -d '{"query": "{ __schema { queryType { name } } }"}'
+  -d '{"query": "{ hello }"}'
 ```
 
 ```json
 {
   "data": {
-    "__schema": {
-      "queryType": {
-        "name": "Query"
-      }
-    }
+    "hello": "Hello from Tina4"
   }
 }
 ```
 
-If you see that response, GraphQL is running.
+### What the Route Accepts
+
+When a request reaches the route, it will look at the `Content-Type` header first. It takes the media type - the part before any `;`, trimmed and compared without regard to case - and if that isn't exactly `application/json`, the route answers 415 and no resolver runs:
+
+```bash
+curl -X POST http://localhost:7148/graphql \
+  -H "Content-Type: text/plain" \
+  -d '{"query": "{ hello }"}'
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    {"message": "GraphQL requires a Content-Type of application/json"}
+  ]
+}
+```
+
+`application/json; charset=utf-8` and `Application/JSON` both pass. If the media type is right, the route will read `query` and `variables` from the body, run them with a context of `{ request: req }`, and send back the `{ data, errors }` envelope. A body that isn't JSON gets `Invalid JSON in request body`. The route only answers POST: a GET to `/graphql` gets a 405.
+
+The route is public, so a caller doesn't need a token. Section 9 shows how to lock it.
 
 ---
 
 ## 4. Defining a Schema
 
-A GraphQL schema defines the types of data your API can return and the queries and mutations clients can execute.
+A GraphQL schema defines the types of data your API can return and the queries and mutations clients can execute. In Tina4 you declare it in code, on the `gql` object.
 
-Create `src/graphql/schema.graphql`:
+The examples read a `products` table like the one from Chapter 5:
 
-```graphql
-type Product {
-    id: Int!
-    name: String!
-    category: String!
-    price: Float!
-    inStock: Boolean!
-    createdAt: String
-}
-
-type Query {
-    products: [Product!]!
-    product(id: Int!): Product
-}
+```sql
+CREATE TABLE products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Uncategorized',
+    price REAL NOT NULL DEFAULT 0.00,
+    in_stock INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
-This schema says:
+Declare the type the queries will return:
 
-- A `Product` has six fields. The `!` means the field is non-nullable.
-- The `Query` type has two operations: `products` returns a list of products, and `product(id)` returns a single product (or null if not found).
+```typescript
+gql.addType("Product", {
+    id: { type: "Int" },
+    name: { type: "String" },
+    category: { type: "String" },
+    price: { type: "Float" },
+    inStock: { type: "Boolean" },
+    createdAt: { type: "String" },
+});
+```
 
-Tina4 auto-discovers `.graphql` files in `src/graphql/`. You do not need to register them.
+Each key is a field a client may ask for, and each value carries its GraphQL type. The engine will check every query against these fields before a resolver runs, so a field you leave out here can't be asked for (Section 13).
 
 ---
 
 ## 5. Writing Resolvers
 
-A resolver is the function that runs when a query or mutation is executed. Resolvers live in `src/graphql/` as TypeScript files.
+A query is a name, its arguments, its return type, and the function that resolves it: `addQuery(name, args, returnType, resolver)`. The engine will call the resolver with three arguments: `root` (the parent value, `null` for a top-level field), `args` (the arguments, with variables filled in) and `ctx` (the context, which carries `request` through the built-in route).
 
-Create `src/graphql/resolvers.ts`:
+Here is `src/routes/graphql.ts` with the products queries:
 
 ```typescript
 import { GraphQL } from "tina4-nodejs";
-import { Product } from "../orm/Product";
+import { Database } from "tina4-nodejs/orm";
 
-// Resolve the "products" query
-GraphQL.resolve("Query", "products", async (root, args) => {
-    const product = new Product();
-    const products = await product.select("*", "", {}, "name ASC");
-    return products.map(p => p.toDict());
+export const gql = new GraphQL();
+
+/** Shape a products row for the Product type. */
+function productOut(row: Record<string, any> | null) {
+    if (!row) return null;
+    return {
+        id: row.id,
+        name: row.name,
+        category: row.category,
+        price: row.price,
+        inStock: Boolean(row.in_stock),
+        createdAt: row.created_at,
+    };
+}
+
+gql.addType("Product", {
+    id: { type: "Int" },
+    name: { type: "String" },
+    category: { type: "String" },
+    price: { type: "Float" },
+    inStock: { type: "Boolean" },
+    createdAt: { type: "String" },
 });
 
-// Resolve the "product" query
-GraphQL.resolve("Query", "product", async (root, args) => {
-    const product = new Product();
-    await product.load(args.id);
-    return product.id ? product.toDict() : null;
+gql.addQuery("products", {}, "[Product]", async () => {
+    const db = await Database.getConnection();
+    const rows = await db.fetch("SELECT * FROM products ORDER BY id");
+    return rows.toArray().map(productOut);
 });
+
+gql.addQuery("product", { id: "Int!" }, "Product", async (root, args) => {
+    const db = await Database.getConnection();
+    return productOut(await db.fetchOne("SELECT * FROM products WHERE id = ?", [args.id]));
+});
+
+gql.registerRoute();
 ```
 
-`GraphQL.resolve()` takes three arguments:
+`Database.getConnection()` returns the connection the server opened from `TINA4_DATABASE_URL`. Ask for it inside the resolver: the module is imported before `startServer()` opens the database. The engine won't rename or convert anything for you: when a query asks for `inStock`, it will read `inStock` off the object the resolver returned. That's why `productOut()` turns the `in_stock` column into an `inStock` boolean.
 
-1. **Type name** -- The GraphQL type this resolver belongs to (`Query`, `Mutation`, or a custom type).
-2. **Field name** -- The field within the type this resolver handles.
-3. **Resolver function** -- Receives `root` (the parent value, if any) and `args` (the query arguments).
+Resolvers may be `async`. The engine awaits whatever a resolver returns, so a Promise from the database resolves before the field is sent.
+
+To see the schema you've built, log `gql.schemaSdl()`:
+
+```graphql
+type Product {
+  id: Int
+  name: String
+  category: String
+  price: Float
+  inStock: Boolean
+  createdAt: String
+}
+
+type Query {
+  products: [Product]
+  product(id: Int!): Product
+}
+```
 
 ### Testing the Queries
 
@@ -144,7 +228,7 @@ curl -X POST http://localhost:7148/graphql \
 }
 ```
 
-Notice: the response contains only the four fields we asked for (`id`, `name`, `price`, `inStock`), not `category` or `createdAt`. That is GraphQL in action.
+Notice: the response only contains the four fields we asked for (`id`, `name`, `price`, `inStock`), not `category` or `createdAt`. That is GraphQL in action.
 
 Get a single product with all fields:
 
@@ -189,104 +273,64 @@ curl -X POST http://localhost:7148/graphql \
 
 ## 6. Mutations
 
-Mutations are how clients create, update, or delete data. They are defined in the schema alongside queries.
+Mutations are how clients create, update, or delete data. They're declared next to the queries with `addMutation()`, which takes the same four arguments as `addQuery()`.
 
-Update `src/graphql/schema.graphql`:
-
-```graphql
-type Product {
-    id: Int!
-    name: String!
-    category: String!
-    price: Float!
-    inStock: Boolean!
-    createdAt: String
-}
-
-input ProductInput {
-    name: String!
-    category: String
-    price: Float!
-    inStock: Boolean
-}
-
-input ProductUpdateInput {
-    name: String
-    category: String
-    price: Float
-    inStock: Boolean
-}
-
-type DeleteResult {
-    success: Boolean!
-    message: String!
-}
-
-type Query {
-    products: [Product!]!
-    product(id: Int!): Product
-    productsByCategory(category: String!): [Product!]!
-}
-
-type Mutation {
-    createProduct(input: ProductInput!): Product!
-    updateProduct(id: Int!, input: ProductUpdateInput!): Product
-    deleteProduct(id: Int!): DeleteResult!
-}
-```
-
-Key concepts:
-
-- **`input` types** define the shape of data the client sends. They are like regular types but used for arguments.
-- **`Mutation` type** lists all write operations. By convention, mutations are named with verbs: `createProduct`, `updateProduct`, `deleteProduct`.
-- Fields in `ProductUpdateInput` are all optional (no `!`) because the client may only want to update one field.
-
-### Mutation Resolvers
-
-Add to `src/graphql/resolvers.ts`:
+Add to `src/routes/graphql.ts`, above the `gql.registerRoute()` line:
 
 ```typescript
-GraphQL.resolve("Mutation", "createProduct", async (root, args) => {
-    const input = args.input;
-    const product = new Product();
-    product.name = input.name;
-    product.category = input.category ?? "Uncategorized";
-    product.price = parseFloat(input.price);
-    product.inStock = Boolean(input.inStock ?? true);
-    await product.save();
-    return product.toDict();
-});
+gql.addType("DeleteResult", { success: { type: "Boolean" }, message: { type: "String" } });
 
-GraphQL.resolve("Mutation", "updateProduct", async (root, args) => {
-    const product = new Product();
-    await product.load(args.id);
+gql.addMutation("createProduct",
+    { name: "String!", category: "String", price: "Float!", inStock: "Boolean" },
+    "Product",
+    async (root, args) => {
+        const db = await Database.getConnection();
+        const result = await db.insert("products", {
+            name: args.name,
+            category: args.category ?? "Uncategorized",
+            price: Number(args.price),
+            in_stock: args.inStock === false ? 0 : 1,
+        });
+        return productOut(await db.fetchOne("SELECT * FROM products WHERE id = ?", [result.lastId]));
+    });
 
-    if (!product.id) return null;
+gql.addMutation("updateProduct",
+    { id: "Int!", name: "String", category: "String", price: "Float", inStock: "Boolean" },
+    "Product",
+    async (root, args) => {
+        const db = await Database.getConnection();
+        const changes: Record<string, unknown> = {};
+        if (args.name !== undefined) changes.name = args.name;
+        if (args.category !== undefined) changes.category = args.category;
+        if (args.price !== undefined) changes.price = Number(args.price);
+        if (args.inStock !== undefined) changes.in_stock = args.inStock ? 1 : 0;
+        if (Object.keys(changes).length > 0) {
+            await db.update("products", changes, { id: args.id });
+        }
+        return productOut(await db.fetchOne("SELECT * FROM products WHERE id = ?", [args.id]));
+    });
 
-    const input = args.input;
-    if (input.name !== undefined) product.name = input.name;
-    if (input.category !== undefined) product.category = input.category;
-    if (input.price !== undefined) product.price = parseFloat(input.price);
-    if (input.inStock !== undefined) product.inStock = Boolean(input.inStock);
-    await product.save();
-
-    return product.toDict();
-});
-
-GraphQL.resolve("Mutation", "deleteProduct", async (root, args) => {
-    const product = new Product();
-    await product.load(args.id);
-    if (!product.id) return { success: false, message: "Product not found" };
-    await product.delete();
+gql.addMutation("deleteProduct", { id: "Int!" }, "DeleteResult", async (root, args) => {
+    const db = await Database.getConnection();
+    const row = await db.fetchOne("SELECT id FROM products WHERE id = ?", [args.id]);
+    if (!row) return { success: false, message: "Product not found" };
+    await db.delete("products", { id: args.id });
     return { success: true, message: "Product deleted" };
 });
 
-GraphQL.resolve("Query", "productsByCategory", async (root, args) => {
-    const product = new Product();
-    const products = await product.select("*", "category = :category", { category: args.category });
-    return products.map(p => p.toDict());
+gql.addQuery("productsByCategory", { category: "String!" }, "[Product]", async (root, args) => {
+    const db = await Database.getConnection();
+    const rows = await db.fetch("SELECT * FROM products WHERE category = ? ORDER BY id", [args.category]);
+    return rows.toArray().map(productOut);
 });
 ```
+
+Key points:
+
+- A `!` on an argument type makes it required. The engine will refuse the call before the resolver runs if it's missing (Section 13).
+- `updateProduct` takes every field as optional, so a client can change one field and leave the rest alone. The resolver only writes the arguments that arrived.
+- `db.insert()` hands back the new row's id as `lastId`.
+- By convention, mutations are named with verbs: `createProduct`, `updateProduct`, `deleteProduct`.
 
 ### Testing Mutations
 
@@ -296,7 +340,7 @@ Create a product:
 curl -X POST http://localhost:7148/graphql \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { createProduct(input: { name: \"Desk Lamp\", category: \"Office\", price: 39.99 }) { id name price } }"
+    "query": "mutation { createProduct(name: \"Desk Lamp\", category: \"Office\", price: 39.99) { id name price } }"
   }'
 ```
 
@@ -318,7 +362,7 @@ Update a product:
 curl -X POST http://localhost:7148/graphql \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { updateProduct(id: 4, input: { price: 44.99, inStock: false }) { id name price inStock } }"
+    "query": "mutation { updateProduct(id: 4, price: 44.99, inStock: false) { id name price inStock } }"
   }'
 ```
 
@@ -362,95 +406,69 @@ curl -X POST http://localhost:7148/graphql \
 
 The real power of GraphQL: traversing relationships in a single query. Authors, posts, comments -- all in one request.
 
-Update `src/graphql/schema.graphql`:
-
-```graphql
-type User {
-    id: Int!
-    name: String!
-    email: String!
-    posts: [Post!]!
-}
-
-type Post {
-    id: Int!
-    title: String!
-    body: String!
-    published: Boolean!
-    author: User!
-    comments: [Comment!]!
-    commentCount: Int!
-}
-
-type Comment {
-    id: Int!
-    authorName: String!
-    body: String!
-    post: Post!
-}
-
-type Query {
-    posts: [Post!]!
-    post(id: Int!): Post
-    user(id: Int!): User
-}
-
-type Mutation {
-    createPost(userId: Int!, title: String!, body: String!, published: Boolean): Post!
-    addComment(postId: Int!, authorName: String!, body: String!): Comment!
-}
-```
-
-Add resolvers for the nested types:
+When the engine reaches a nested field such as `author` inside a post, it won't call another resolver. It reads `author` off the post the top-level resolver returned and applies the nested selection to that. A resolver registered with `GraphQL.resolve("Post", "author", ...)` is never called for it. So the resolver returns each post with its relations attached:
 
 ```typescript
-import { GraphQL } from "tina4-nodejs";
-import { Post } from "../orm/Post";
-import { User } from "../orm/User";
-import { Comment } from "../orm/Comment";
-
-GraphQL.resolve("Query", "posts", async (root, args) => {
-    const post = new Post();
-    const posts = await post.select("*", "published = :pub", { pub: 1 });
-    return posts.map(p => p.toDict());
+gql.addType("User", {
+    id: { type: "Int" },
+    name: { type: "String" },
+    email: { type: "String" },
+    posts: { type: "[Post]" },
+});
+gql.addType("Post", {
+    id: { type: "Int" },
+    title: { type: "String" },
+    body: { type: "String" },
+    published: { type: "Boolean" },
+    author: { type: "User" },
+    comments: { type: "[Comment]" },
+    commentCount: { type: "Int" },
+    createdAt: { type: "String" },
+});
+gql.addType("Comment", {
+    id: { type: "Int" },
+    authorName: { type: "String" },
+    body: { type: "String" },
+    createdAt: { type: "String" },
 });
 
-GraphQL.resolve("Query", "post", async (root, args) => {
-    const post = new Post();
-    await post.load(args.id);
-    return post.id ? post.toDict() : null;
-});
+type Row = Record<string, any>;
 
-// Resolve Post.author (nested field)
-GraphQL.resolve("Post", "author", async (post, args) => {
-    const user = new User();
-    await user.load(post.user_id);
-    return user.toDict();
-});
+function userOut(row: Row | null) {
+    return row ? { id: row.id, name: row.name, email: row.email } : null;
+}
 
-// Resolve Post.comments (nested field)
-GraphQL.resolve("Post", "comments", async (post, args) => {
-    const comment = new Comment();
-    const comments = await comment.select("*", "post_id = :postId", { postId: post.id });
-    return comments.map(c => c.toDict());
-});
+function commentOut(row: Row) {
+    return { id: row.id, authorName: row.author_name, body: row.body, createdAt: row.created_at };
+}
 
-// Resolve Post.commentCount (computed field)
-GraphQL.resolve("Post", "commentCount", async (post, args) => {
-    const comment = new Comment();
-    const result = await comment.select("count(*) as cnt", "post_id = :postId", { postId: post.id });
-    return parseInt(result[0]?.cnt ?? 0, 10);
-});
+/** A post with its author and comments attached. */
+async function postOut(row: Row | null) {
+    if (!row) return null;
+    const db = await Database.getConnection();
+    const comments = (await db.fetch("SELECT * FROM comments WHERE post_id = ? ORDER BY id", [row.id]))
+        .toArray().map(commentOut);
+    const author = userOut(await db.fetchOne("SELECT * FROM users WHERE id = ?", [row.user_id]));
+    return {
+        id: row.id,
+        title: row.title,
+        body: row.body,
+        published: Boolean(row.published),
+        author,
+        comments,
+        commentCount: comments.length,
+        createdAt: row.created_at,
+    };
+}
 
-// Resolve User.posts (nested field)
-GraphQL.resolve("User", "posts", async (user, args) => {
-    const post = new Post();
-    const posts = await post.select("*", "user_id = :userId", { userId: user.id });
-    return posts.map(p => p.toDict());
+gql.addQuery("posts", {}, "[Post]", async () => {
+    const db = await Database.getConnection();
+    const rows = await db.fetch("SELECT * FROM posts WHERE published = 1 ORDER BY id");
+    return Promise.all(rows.toArray().map(postOut));
 });
 ```
 
-Now clients can query across relationships in a single request:
+The `users`, `posts` and `comments` tables are in the Solution (Section 12). Now clients can query across relationships in a single request:
 
 ```bash
 curl -X POST http://localhost:7148/graphql \
@@ -481,49 +499,116 @@ curl -X POST http://localhost:7148/graphql \
 }
 ```
 
-One request. The fields the client needs. No over-fetching. No under-fetching.
+One request. Exactly the fields the client needs. No over-fetching. No under-fetching.
 
 ---
 
 ## 8. Auto-Generating Schema from ORM Models
 
-If your ORM models have `static autoCrud = true`, Tina4 can auto-generate GraphQL types and basic CRUD resolvers for them. Enable this in `.env`:
+`gql.fromOrm()` will read an ORM model and write the type, two queries and three mutations for it. Given the `Product` model in `src/models/Product.ts`:
 
-```bash
-TINA4_GRAPHQL_AUTO_SCHEMA=true
+```typescript
+import { BaseModel } from "tina4-nodejs/orm";
+
+export default class Product extends BaseModel {
+    static tableName = "products";
+    static fields = {
+        id:       { type: "integer" as const, primaryKey: true, autoIncrement: true },
+        name:     { type: "string" as const, required: true },
+        category: { type: "string" as const, default: "Uncategorized" },
+        price:    { type: "number" as const, default: 0 },
+        in_stock: { type: "boolean" as const, default: true },
+    };
+}
 ```
 
-With this setting, every ORM model with `static autoCrud = true` gets:
+`fromOrm()` runs its SQL through the database adapter you hand it, and the adapter only exists once `startServer()` has opened the database. So call it in `app.ts`, after the server starts:
 
-- A GraphQL type with fields matching the model properties
-- A query to list all records (e.g., `products`)
-- A query to get one by ID (e.g., `product(id: Int!)`)
-- A mutation to create (e.g., `createProduct(input: ProductInput!)`)
-- A mutation to update (e.g., `updateProduct(id: Int!, input: ProductUpdateInput!)`)
-- A mutation to delete (e.g., `deleteProduct(id: Int!)`)
+```typescript
+import { gql } from "./src/routes/graphql.js";
+import { startServer } from "tina4-nodejs";
+import { getAdapter } from "tina4-nodejs/orm";
+import Product from "./src/models/Product.js";
 
-You can still define custom resolvers that override the auto-generated ones. Custom resolvers take precedence.
+await startServer();
+gql.fromOrm(Product, getAdapter());
+```
+
+`src/routes/graphql.ts` here is just the engine and its route:
+
+```typescript
+import { GraphQL } from "tina4-nodejs";
+
+export const gql = new GraphQL();
+gql.registerRoute();
+```
+
+`gql.schemaSdl()` shows what it built:
+
+```graphql
+type Product {
+  id: ID
+  name: String
+  category: String
+  price: Float
+  in_stock: Boolean
+}
+
+type Query {
+  product(id: ID!): Product
+  products(limit: Int, offset: Int): [Product]
+}
+
+type Mutation {
+  createProduct(name: String, category: String, price: String, in_stock: String): Product
+  updateProduct(id: ID!, name: String, category: String, price: String, in_stock: String): Product
+  deleteProduct(id: ID!): Boolean
+}
+```
+
+- The field names are the model's own, so `in_stock` stays snake_case.
+- The query names come from the class name with its first letter in lower case: `product` and `products`. `products` returns 10 rows unless the client passes `limit`.
+- The generated resolvers send the rows as the database returns them, so a SQLite boolean column comes back as `1` or `0`.
+- The mutation arguments are all `String`, and `deleteProduct` returns `true` or `false`.
+- The generated resolvers call the adapter's synchronous `query()`, which only the SQLite adapter has. On PostgreSQL, MySQL, MSSQL and Firebird they fail, so write the resolvers yourself there.
+
+```bash
+curl -X POST http://localhost:7148/graphql \
+  -H "Content-Type: application/json" \
+  -d '{"query": "{ products(limit: 2) { id name price in_stock } }"}'
+```
+
+```json
+{
+  "data": {
+    "products": [
+      {"id": 1, "name": "Wireless Keyboard", "price": 79.99, "in_stock": 1},
+      {"id": 2, "name": "USB-C Hub", "price": 49.99, "in_stock": 1}
+    ]
+  }
+}
+```
+
+Anything you add with `addQuery()` or `addMutation()` under the same name afterwards replaces the generated one.
 
 ---
 
-## 9. The GraphiQL Playground
+## 9. Securing the Endpoint
 
-When `TINA4_DEBUG=true`, Tina4 serves a GraphiQL interactive playground at:
+The built-in route is public: a POST with no token reaches the engine. A resolver that needs to know who's calling can read the request from `ctx.request`.
 
+To require a bearer token on every GraphQL request, chain `.secure()` onto the route `registerRoute()` returns:
+
+```typescript
+gql.registerRoute().secure();
 ```
-http://localhost:7148/graphql/playground
-```
 
-GraphiQL gives you:
+Now a request without a token gets a 401 before the engine sees it, and a request with `Authorization: Bearer <token>` goes through. Between `.secure()` and `.noAuth()`, the last call wins.
 
-- A query editor with syntax highlighting and auto-completion
-- A documentation explorer showing all types, queries, and mutations
-- A results panel showing the response
-- Query history
+Two more checks sit in front of the engine:
 
-This is the fastest way to explore and test your GraphQL API during development. Type a query on the left, click the play button, and see the results on the right. The documentation explorer on the right sidebar shows every type, field, and argument available in your schema.
-
-GraphiQL is only available when `TINA4_DEBUG=true`. In production, it is disabled.
+- **Cross-Site Request Forgery (CSRF)** - the route doesn't opt out of the CSRF middleware. With `TINA4_CSRF=true` in `.env`, a POST that carries neither a form token nor a bearer token gets a 403 with `"code": "CSRF_INVALID"`.
+- **The media type** - the 415 from Section 3. A browser will send a cross-site POST without asking the server first (a Cross-Origin Resource Sharing (CORS) preflight) only as `text/plain`, a form, or multipart. A JSON request always triggers the preflight, so a form on somebody else's site can't reach a resolver.
 
 ---
 
@@ -562,10 +647,10 @@ Build a complete GraphQL API for a blog with posts, authors, and comments.
 
 ### Requirements
 
-1. **Schema** -- Define types for `User`, `Post`, and `Comment` with the following fields:
+1. **Types** -- Declare `User`, `Post`, and `Comment` with the following fields:
 
    - `User`: id, name, email, posts (nested)
-   - `Post`: id, title, body, published, author (nested), comments (nested), commentCount (computed)
+   - `Post`: id, title, body, published, author (nested), comments (nested), commentCount (computed), createdAt
    - `Comment`: id, authorName, body, createdAt
 
 2. **Queries**:
@@ -577,7 +662,7 @@ Build a complete GraphQL API for a blog with posts, authors, and comments.
    - `createPost(userId: Int!, title: String!, body: String!, published: Boolean)` -- Create a new post
    - `addComment(postId: Int!, authorName: String!, body: String!)` -- Add a comment to a post
 
-4. Use the ORM models from Chapter 6 (User, Post, Comment).
+4. Serve it with `gql.registerRoute()`.
 
 ### Test with these queries:
 
@@ -607,137 +692,152 @@ curl -X POST http://localhost:7148/graphql \
 
 ## 12. Solution
 
-### Schema
+### Tables
 
-Create `src/graphql/blog-schema.graphql`:
+```sql
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL
+);
 
-```graphql
-type User {
-    id: Int!
-    name: String!
-    email: String!
-    posts: [Post!]!
-}
+CREATE TABLE posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    published INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 
-type Post {
-    id: Int!
-    title: String!
-    body: String!
-    published: Boolean!
-    author: User!
-    comments: [Comment!]!
-    commentCount: Int!
-    createdAt: String
-}
-
-type Comment {
-    id: Int!
-    authorName: String!
-    body: String!
-    createdAt: String
-}
-
-type Query {
-    posts: [Post!]!
-    post(id: Int!): Post
-    user(id: Int!): User
-}
-
-type Mutation {
-    createPost(userId: Int!, title: String!, body: String!, published: Boolean): Post!
-    addComment(postId: Int!, authorName: String!, body: String!): Comment!
-}
+CREATE TABLE comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL,
+    author_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
-### Resolvers
+### Schema and Resolvers
 
-Create `src/graphql/blog-resolvers.ts`:
+Create `src/routes/graphql.ts`:
 
 ```typescript
 import { GraphQL } from "tina4-nodejs";
-import { Post } from "../orm/Post";
-import { User } from "../orm/User";
-import { Comment } from "../orm/Comment";
+import { Database } from "tina4-nodejs/orm";
 
-GraphQL.resolve("Query", "posts", async () => {
-    const post = new Post();
-    const posts = await post.select("*", "published = :pub", { pub: 1 }, "created_at DESC");
-    return posts.map(p => p.toDict());
+export const gql = new GraphQL();
+
+gql.addType("User", {
+    id: { type: "Int" },
+    name: { type: "String" },
+    email: { type: "String" },
+    posts: { type: "[Post]" },
+});
+gql.addType("Post", {
+    id: { type: "Int" },
+    title: { type: "String" },
+    body: { type: "String" },
+    published: { type: "Boolean" },
+    author: { type: "User" },
+    comments: { type: "[Comment]" },
+    commentCount: { type: "Int" },
+    createdAt: { type: "String" },
+});
+gql.addType("Comment", {
+    id: { type: "Int" },
+    authorName: { type: "String" },
+    body: { type: "String" },
+    createdAt: { type: "String" },
 });
 
-GraphQL.resolve("Query", "post", async (root, args) => {
-    const post = new Post();
-    await post.load(args.id);
-    return post.id ? post.toDict() : null;
+type Row = Record<string, any>;
+
+function userOut(row: Row | null) {
+    return row ? { id: row.id, name: row.name, email: row.email } : null;
+}
+
+function commentOut(row: Row) {
+    return { id: row.id, authorName: row.author_name, body: row.body, createdAt: row.created_at };
+}
+
+/** A post with its author and comments attached. */
+async function postOut(row: Row | null) {
+    if (!row) return null;
+    const db = await Database.getConnection();
+    const comments = (await db.fetch("SELECT * FROM comments WHERE post_id = ? ORDER BY id", [row.id]))
+        .toArray().map(commentOut);
+    const author = userOut(await db.fetchOne("SELECT * FROM users WHERE id = ?", [row.user_id]));
+    return {
+        id: row.id,
+        title: row.title,
+        body: row.body,
+        published: Boolean(row.published),
+        author,
+        comments,
+        commentCount: comments.length,
+        createdAt: row.created_at,
+    };
+}
+
+gql.addQuery("posts", {}, "[Post]", async () => {
+    const db = await Database.getConnection();
+    const rows = await db.fetch("SELECT * FROM posts WHERE published = 1 ORDER BY id");
+    return Promise.all(rows.toArray().map(postOut));
 });
 
-GraphQL.resolve("Query", "user", async (root, args) => {
-    const user = new User();
-    await user.load(args.id);
-    return user.id ? user.toDict() : null;
+gql.addQuery("post", { id: "Int!" }, "Post", async (root, args) => {
+    const db = await Database.getConnection();
+    return postOut(await db.fetchOne("SELECT * FROM posts WHERE id = ?", [args.id]));
 });
 
-GraphQL.resolve("Post", "author", async (post) => {
-    const user = new User();
-    await user.load(post.user_id);
-    return user.toDict();
+gql.addQuery("user", { id: "Int!" }, "User", async (root, args) => {
+    const db = await Database.getConnection();
+    const user = userOut(await db.fetchOne("SELECT * FROM users WHERE id = ?", [args.id]));
+    if (!user) return null;
+    const rows = await db.fetch("SELECT * FROM posts WHERE user_id = ? ORDER BY id", [args.id]);
+    return { ...user, posts: await Promise.all(rows.toArray().map(postOut)) };
 });
 
-GraphQL.resolve("Post", "comments", async (post) => {
-    const comment = new Comment();
-    const comments = await comment.select("*", "post_id = :postId", { postId: post.id }, "created_at ASC");
-    return comments.map(c => c.toDict());
-});
+gql.addMutation("createPost",
+    { userId: "Int!", title: "String!", body: "String!", published: "Boolean" },
+    "Post",
+    async (root, args) => {
+        const db = await Database.getConnection();
+        if (!(await db.fetchOne("SELECT id FROM users WHERE id = ?", [args.userId]))) {
+            throw new Error("User not found");
+        }
+        const result = await db.insert("posts", {
+            user_id: args.userId,
+            title: args.title,
+            body: args.body,
+            published: args.published ? 1 : 0,
+        });
+        return postOut(await db.fetchOne("SELECT * FROM posts WHERE id = ?", [result.lastId]));
+    });
 
-GraphQL.resolve("Post", "commentCount", async (post) => {
-    const comment = new Comment();
-    const result = await comment.select("count(*) as cnt", "post_id = :postId", { postId: post.id });
-    return parseInt(result[0]?.cnt ?? 0, 10);
-});
+gql.addMutation("addComment",
+    { postId: "Int!", authorName: "String!", body: "String!" },
+    "Comment",
+    async (root, args) => {
+        const db = await Database.getConnection();
+        if (!(await db.fetchOne("SELECT id FROM posts WHERE id = ?", [args.postId]))) {
+            throw new Error("Post not found");
+        }
+        const result = await db.insert("comments", {
+            post_id: args.postId,
+            author_name: args.authorName,
+            body: args.body,
+        });
+        const row = await db.fetchOne("SELECT * FROM comments WHERE id = ?", [result.lastId]);
+        return row ? commentOut(row) : null;
+    });
 
-GraphQL.resolve("User", "posts", async (user) => {
-    const post = new Post();
-    const posts = await post.select("*", "user_id = :userId", { userId: user.id }, "created_at DESC");
-    return posts.map(p => p.toDict());
-});
-
-GraphQL.resolve("Mutation", "createPost", async (root, args) => {
-    const user = new User();
-    await user.load(args.userId);
-
-    if (!user.id) {
-        throw new Error("User not found");
-    }
-
-    const post = new Post();
-    post.userId = args.userId;
-    post.title = args.title;
-    post.body = args.body;
-    post.published = Boolean(args.published ?? false);
-    await post.save();
-
-    return post.toDict();
-});
-
-GraphQL.resolve("Mutation", "addComment", async (root, args) => {
-    const post = new Post();
-    await post.load(args.postId);
-
-    if (!post.id) {
-        throw new Error("Post not found");
-    }
-
-    const comment = new Comment();
-    comment.postId = args.postId;
-    comment.authorName = args.authorName;
-    comment.body = args.body;
-    await comment.save();
-
-    return comment.toDict();
-});
+gql.registerRoute();
 ```
 
-**Expected output for `{ posts { id title author { name } commentCount } }`:**
+**Expected output for `{ posts { id title author { name } commentCount } }`** after the `createPost` call, with one comment on the first post:
 
 ```json
 {
@@ -762,212 +862,205 @@ GraphQL.resolve("Mutation", "addComment", async (root, args) => {
 
 ---
 
-## 13. Input Validation
+## 13. Validation
 
-Tina4's GraphQL engine validates every argument against its declared type before your resolver runs. You never need to check whether a required argument is present or whether a string arrived where an integer was expected -- the engine rejects the query before your code executes.
+The engine checks a query against the schema before any resolver runs. If a check fails, no resolver is called and the client gets a clean error.
 
-The built-in validator covers:
+### Arguments
 
-- **Non-null enforcement** -- Arguments marked with `!` must be present and non-null.
-- **Scalar type checking** -- `Int`, `Float`, `String`, `Boolean`, and `ID` values are verified against their declared type.
-- **Type coercion** -- When safe, the engine coerces compatible values automatically (e.g., an integer `42` passed to a `Float` field becomes `42.0`, or a string `"7"` passed to an `Int` field becomes `7`).
-- **List item validation** -- For `[Int!]!` arguments, the engine checks that the value is a list, that no item is null, and that every item is an integer.
+- **Non-null enforcement**: `Int!` means the argument cannot be missing, null or empty
+- **Scalar type checking**: `Int` must be numeric, `Boolean` must be a boolean, `String` must be a scalar
+- **Type coercion**: the string `"123"` passes an `Int` check and `"true"` passes a `Boolean` check. The resolver still receives them as strings
+- **List item validation**: `[Int!]` checks each item in the list
 
-### Example: Missing Required Argument
-
-Suppose you define a query that requires an `id`:
-
-```typescript
-import { GraphQL } from "tina4-nodejs";
-import { User } from "../orm/User";
-
-GraphQL.resolve("Query", "user", async (root, args) => {
-    const user = new User();
-    await user.load(args.id);
-    return user.id ? user.toDict() : null;
-});
-```
-
-With the schema declaring `user(id: ID!): User`, sending a query without the required argument:
+Query with a missing required argument:
 
 ```graphql
-{
-  user {
-    name
-    email
-  }
-}
+{ product { id name } }
 ```
 
-Returns an error before the resolver runs:
+Response:
 
 ```json
 {
+  "data": { "product": null },
   "errors": [
-    {
-      "message": "Argument 'id' of type 'ID!' is required but not provided.",
-      "locations": [{"line": 2, "column": 3}]
-    }
+    { "message": "Argument 'id' on field 'product' is required (type: Int!)", "path": ["product"] }
   ]
 }
 ```
 
-Your resolver never executes. No undefined-check needed inside the function.
+### Fields
+
+Two rules hold for every selection, at every depth:
+
+- A field must be declared on its type. Asking `Product` for a field `addType()` didn't declare gets `Cannot query field "x" on type "T".`
+- A field whose type is an object type needs its own selection of fields. Asking for `product` with no `{ ... }` gets `Field "x" of type "T" must have a selection of subfields.`
+
+```graphql
+{ products { id secret } }
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    { "message": "Cannot query field \"secret\" on type \"Product\"." }
+  ]
+}
+```
+
+```graphql
+{ product(id: 1) }
+```
+
+```json
+{
+  "data": null,
+  "errors": [
+    { "message": "Field \"product\" of type \"Product\" must have a selection of subfields." }
+  ]
+}
+```
+
+So the response only ever holds fields the type declares, whatever the resolver returned. A resolver can return a whole row from `SELECT *`, and the columns the type leaves out stay on the server.
 
 ---
 
 ## 14. Field-Level Auth Directives
 
-Tina4 supports three directives that control field-level access in your GraphQL schema:
+Control access to individual fields using directives. No middleware setup, no wrapper functions: add a directive to the query and Tina4 checks the context.
 
-| Directive | Effect |
-|-----------|--------|
-| `@auth` | Field resolves only when `ctx.user` is present (any authenticated user) |
-| `@role(role: "admin")` | Field resolves only when `ctx.user.role` matches the specified role |
-| `@guest` | Field resolves only when `ctx.user` is absent (unauthenticated visitors) |
+### Available Directives
+
+| Directive | Meaning |
+|-----------|---------|
+| `@auth` | Field requires any authenticated user |
+| `@role(role: "admin")` | Field requires a specific role |
+| `@guest` | Field is only accessible to unauthenticated users |
 
 ### Passing Auth Context
 
-Pass user information through the context parameter of `execute()`:
+The directives read `user` from the context. The built-in route only puts `request` there, so serve the queries that use directives from a route of your own that adds the user. Add to `src/routes/graphql.ts`, with `Router` added to the import from `tina4-nodejs`:
 
 ```typescript
-const result = await gql.execute(query, variables, {
-    user: { id: 1, role: "admin" }
+gql.addType("Employee", { name: { type: "String" }, salary: { type: "Float" } });
+gql.addQuery("employees", {}, "[Employee]", () => [{ name: "Alice", salary: 52000 }]);
+gql.addQuery("profile", {}, "String", () => "your profile");
+gql.addQuery("registrationBanner", {}, "String", () => "Sign up today");
+
+Router.post("/api/graphql", async (req, res) => {
+    const body = (req.body ?? {}) as { query?: string; variables?: Record<string, unknown> };
+    const context = { request: req, user: req.user };
+    return res.json(await gql.execute(body.query ?? "", body.variables ?? {}, context));
 });
 ```
 
-When no user is logged in, pass an empty context or omit the `user` key:
+Node secures a POST route by default, so this one answers 401 without a bearer token. With a valid token, `req.user` holds the token's payload, and `@role` compares its `role` key.
 
-```typescript
-const result = await gql.execute(query, variables, {});
-```
-
-### Schema Example
+### Using Directives in Queries
 
 ```graphql
-type User {
-    id: ID!
-    name: String!
-    email: String! @auth
-    role: String! @role(role: "admin")
-}
+# Only authenticated users can see this field
+{ profile @auth }
 
-type Query {
-    me: User @auth
-    publicStats: Stats @guest
-    users: [User!]! @role(role: "admin")
-}
+# Only admins can see salary
+{ employees { name salary @role(role: "admin") } }
+
+# Only guests see the registration prompt
+{ registrationBanner @guest }
 ```
 
-### Behavior on Failed Auth
-
-When a directive check fails, the field resolves to `null` silently -- no error is added to the response. The rest of the query executes normally. This prevents leaking information about which fields exist behind authentication.
-
-For example, if a non-admin user queries:
-
-```graphql
-{
-  users {
-    name
-    email
-    role
-  }
-}
-```
-
-The response is:
+When a directive check fails, the field is left out of the response. No error is added; the field simply doesn't appear, as if it doesn't exist for that user. With a token whose payload has `"role": "staff"`, `{ profile @auth employees { name salary @role(role: "admin") } }` returns:
 
 ```json
 {
   "data": {
-    "users": null
+    "profile": "your profile",
+    "employees": [{"name": "Alice"}]
   }
 }
 ```
-
-No error message. No hint that the field requires admin access. The field is simply excluded.
 
 ---
 
 ## 15. Gotchas
 
-### 1. Schema File Not Found
+### 1. 415 Unsupported Media Type
 
-**Problem:** Queries return errors about unknown types or fields.
+**Problem:** Every request comes back 415 with `GraphQL requires a Content-Type of application/json`.
 
-**Cause:** The `.graphql` file is not in `src/graphql/`, or has a syntax error that prevents parsing.
+**Cause:** The client sent the query as `text/plain`, a form, or with no `Content-Type` at all.
 
-**Fix:** Make sure schema files are in `src/graphql/` and end with `.graphql`. Check for syntax errors -- a missing `!` or unmatched brace will cause the entire schema to fail silently.
+**Fix:** Send `Content-Type: application/json` and a JSON body. A `; charset=utf-8` after it is fine.
 
-### 2. Resolver Not Called
+### 2. Cannot Query Field
 
-**Problem:** A query returns `null` even though data exists.
+**Problem:** A query fails with `Cannot query field "x" on type "T".`
 
-**Cause:** The resolver is not registered, or the type/field names do not match the schema. GraphQL is case-sensitive.
+**Cause:** The field isn't in the type's `addType()` declaration, or its name is spelt differently. GraphQL is case-sensitive.
 
-**Fix:** Verify that `GraphQL.resolve("Query", "products", ...)` matches `type Query { products: ... }` in your schema. Check capitalization.
+**Fix:** Add the field to the type, or correct the query. Returning the value from the resolver isn't enough - the type decides what a client may ask for.
 
-### 3. Nested Resolver Returns Wrong Data
+### 3. Must Have a Selection of Subfields
 
-**Problem:** `post.author` returns the entire post instead of the user.
+**Problem:** A query fails with `Field "x" of type "T" must have a selection of subfields.`
 
-**Cause:** The nested resolver receives the parent object as its first argument (`post`), not a fresh model. If you return the parent instead of loading the related record, you get the wrong data.
+**Cause:** The field returns an object type, and the query didn't say which of its fields to send.
 
-**Fix:** In a nested resolver, load the related record from the database using the foreign key from the parent:
+**Fix:** Name the fields: `{ product(id: 1) { id name } }`, not `{ product(id: 1) }`.
 
-```typescript
-GraphQL.resolve("Post", "author", async (post, args) => {
-    const user = new User();
-    await user.load(post.user_id);  // Use the foreign key from the parent
-    return user.toDict();
-});
-```
+### 4. A Field Comes Back Null
 
-### 4. Mutation Input Not Parsed
+**Problem:** A declared field is always `null`, even though the data exists.
 
-**Problem:** `args.input` is `undefined` inside a mutation resolver.
+**Cause:** The engine reads the field by its exact name off the value the resolver returned. A row with an `in_stock` column has no `inStock` key.
 
-**Cause:** The mutation signature in the schema uses an `input` type, but the client query passes arguments directly instead of wrapping them in an `input` object.
+**Fix:** Shape the row in the resolver, the way `productOut()` does, so its keys match the type's field names.
 
-**Fix:** Match the query to the schema. If the schema says `createProduct(input: ProductInput!)`, the client must send `createProduct(input: { name: "Widget", price: 9.99 })`, not `createProduct(name: "Widget", price: 9.99)`.
+### 5. TINA4_GRAPHQL_ENDPOINT in .env Is Ignored
 
-### 5. N+1 Query Problem
+**Problem:** `.env` sets `TINA4_GRAPHQL_ENDPOINT=/api/graphql`, but the route still answers at `/graphql`.
 
-**Problem:** Loading 50 posts with their authors generates 51 database queries (1 for posts + 50 for authors).
+**Cause:** `registerRoute()` reads the variable when it runs, and `app.ts` imports the route module before `startServer()` loads `.env`.
 
-**Cause:** Each nested resolver runs on its own. When you resolve `author` for each post, that is one query per post.
+**Fix:** Pass the path to `registerRoute("/api/graphql")`, or set the variable in the real environment.
 
-**Fix:** Use data loader patterns or batch loading. For simple cases, pre-load all related records in the parent resolver and pass them down. Check `ctx.__selections` to see which nested fields the client requested -- if `author` is not in the selection set, skip the join. For ORM queries, use the `include` parameter to eager-load relationships in a single query. For complex cases, consider using the REST API with eager loading instead of GraphQL for that particular endpoint.
+### 6. N+1 Query Problem
 
-### 6. GraphQL Playground Returns 404
+**Problem:** Loading 50 posts with their authors generates 101 database queries (1 for the posts, plus an author and a comments query per post).
 
-**Problem:** `/graphql/playground` returns a 404 error.
+**Cause:** `postOut()` loads the relations one post at a time.
 
-**Cause:** `TINA4_DEBUG` is set to `false`. The playground is only available in debug mode.
+**Fix:** Load the relations for all the posts in one query each (`WHERE post_id IN (...)`) and attach them in the resolver. The engine also puts the field's sub-selection in `ctx.__selections`, so a resolver can skip loading a relation the client didn't ask for.
 
-**Fix:** Set `TINA4_DEBUG=true` in your `.env` file. The playground is disabled in production by design.
+### 7. 401 After Securing the Route
 
-### 7. Type Mismatch Between Schema and Resolver
+**Problem:** Requests that worked now get a 401.
 
-**Problem:** A field declared as `Int!` in the schema receives a string from the resolver, causing a type error.
+**Cause:** `registerRoute().secure()` requires a bearer token on every request.
 
-**Cause:** JavaScript's loose typing means your resolver might return `"42"` (a string) for an `Int!` field. GraphQL rejects it.
+**Fix:** Send `Authorization: Bearer <token>`, or drop `.secure()` and check the caller in the resolvers that need it.
 
-**Fix:** The input validation layer (see section 13) now coerces compatible types automatically -- a string `"42"` passed as an argument to an `Int` parameter is converted before your resolver runs. However, resolver *return values* still need correct types. Cast values explicitly with `parseInt()`, `parseFloat()`, `Boolean()`:
+### 8. Errors Say "Internal server error"
 
-```typescript
-return {
-    id: parseInt(product.id, 10),
-    price: parseFloat(product.price),
-    inStock: Boolean(product.inStock)
-};
-```
+**Problem:** A resolver throws `new Error("User not found")`, but the client sees `Internal server error`.
 
-The `toDict()` method handles this for model properties with type declarations, but computed or derived fields need manual casting.
+**Cause:** Outside debug mode the engine logs the real message and sends the client a generic one, so a database error can't leak through a resolver.
+
+**Fix:** That's the intended behaviour in production. With `TINA4_DEBUG=true` the client sees the resolver's own message. To send a message on purpose, return it as data - the way `deleteProduct` returns `{ success: false, message: "Product not found" }`.
+
+### 9. Type Mismatch Between Schema and Resolver
+
+**Problem:** A field declared as `Int` receives a string from the resolver.
+
+**Cause:** The engine checks argument types, not the values a resolver returns, so whatever the resolver hands back is what the client gets.
+
+**Fix:** Cast in the resolver, the way `productOut()` turns the `in_stock` column into `Boolean(row.in_stock)`.
 
 ---
 
-## 14. SOAP / WSDL Services
+## 16. SOAP / WSDL Services
 
 ### What is SOAP?
 

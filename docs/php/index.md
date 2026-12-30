@@ -491,39 +491,22 @@ Router::any("/calculator", function ($request, $response) {
 ### GraphQL <a href="#graphql" id="graphql"></a>
 
 ```php
+<?php
+use Tina4\Database\Database;
 use Tina4\GraphQL;
 
-\$schema = <<<GQL
-type Query {
-    hello(name: String!): String
-    users: [User]
-}
-
-type User {
-    id: Int
-    name: String
-    email: String
-}
-GQL;
-
-\$resolvers = [
-    "hello" => fn(\$args) => "Hello, " . \$args["name"] . "!",
-    "users" => fn() => \$db->fetch("SELECT * FROM users")->toArray(),
-];
-
-\$graphql = new GraphQL(\$schema, \$resolvers);
+$gql = new GraphQL();
+$gql->addType("User", ["id" => "Int", "name" => "String", "email" => "String"]);
+$gql->addQuery("hello", ["name" => "String!"], "String",
+    fn($root, $args, $ctx) => "Hello, " . $args["name"] . "!");
+$gql->addQuery("users", [], "[User]",
+    fn($root, $args, $ctx) => Database::getConnection()->fetch("SELECT * FROM users"));
+$gql->register();   // POST /graphql
 ```
 
-Register the endpoint:
+`register()` mounts a public `POST /graphql`. It only takes a `Content-Type` of `application/json`, so anything else gets a 415, and it doesn't skip the CSRF check when `TINA4_CSRF=true`. Chain `->secure()` onto it to require a bearer token. A query can only ask for the fields a type declares, so the `users` rows above never send a column `User` leaves out.
 
-```php
-Router::post("/graphql", function (\$request, \$response) use (\$graphql) {
-    \$result = \$graphql->execute(\$request->body["query"] ?? "");
-    return \$response->json(\$result);
-})->noAuth();
-```
-
-GraphiQL UI available at `/__dev/graphql` in debug mode.
+[More details](22-graphql.md) on GraphQL.
 
 ### Localization (i18n) <a href="#localization" id="localization"></a>
 
@@ -680,10 +663,10 @@ Point a browser at `/__dev` while the dev server is running to open the admin da
 
 ```bash
 tina4 serve
-# open http://localhost:7146/__dev
+# open http://localhost:7145/__dev
 ```
 
-The dashboard surfaces routes, registered middleware, environment variables, recent log entries, active queue workers, and the GraphiQL interface. It is disabled automatically when `TINA4_DEBUG=false`.
+The dashboard surfaces routes, registered middleware, environment variables, recent log entries, active queue workers, and a GraphQL tab that lists the schema your ORM models would generate. It is disabled automatically when `TINA4_DEBUG=false`.
 
 ### CLI Commands <a href="#cli" id="cli"></a>
 

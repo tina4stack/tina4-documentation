@@ -24,9 +24,9 @@
     },
     {
       "id": "F4-POST-content-type",
-      "when": "a POST to the built-in route carries a non-application/json content-type (e.g. text/plain)",
-      "then": "it is refused with HTTP 415; an application/json POST is accepted",
-      "frameworks": ["php", "ruby"]
+      "when": "a POST reaches the built-in route (python register_route, php register, nodejs registerRoute, ruby register_route)",
+      "then": "its media type - the Content-Type value before any ';', with surrounding whitespace trimmed, compared case-insensitively - must equal application/json exactly; otherwise (text/plain, a form, multipart, a missing Content-Type) it is refused with HTTP 415 and {\"data\": null, \"errors\": [{\"message\": \"GraphQL requires a Content-Type of application/json\"}]} before any resolver runs; application/json, application/json; charset=utf-8 and Application/JSON are accepted",
+      "frameworks": ["python", "php", "ruby", "nodejs"]
     },
     {
       "id": "F2-fragment-bomb",
