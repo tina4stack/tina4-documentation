@@ -77,7 +77,7 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 - [x] ADR: shapes are declared, optional per route, and never read from type hints (ADR-0124, Proposed)
 - [x] Spec `specs/143-shapes.md`, AC-1 to AC-13 each tied to fixture cases (gated by `audit-spec-coverage.py`)
 - [x] Contract fixture `shapes_contract.json`, with the conversion table - before any code (6 invariants, 24 cases, all owed until four suites exist)
-- [ ] Python, the reference: `Shape.read`, then the route, then Swagger
+- [ ] Python, the reference: `Shape.read`, then the route, then Swagger (tina4-python#450 open: every fixture case green, AC-1 recorded on v3 and replayed byte for byte)
 - [ ] PHP, Ruby and Node.js, each against the same fixture
 - [ ] `Validator.integer` aligned to the conversion table in all four, with a CHANGELOG Upgrading entry
 - [ ] Docs: one page per framework, and the developer skills
@@ -105,6 +105,9 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 5. **Order:** after 3.13.174 ships the security fixes; the ADR and the fixture first, Python as the reference, then PHP, Ruby and Node.js against the same fixture. `ListField` and the nested-shape field live in the shapes module, not the ORM (the non-goals keep the ORM unchanged).
 
 ## Commits
-- none yet
+- docs `7b0ad31c`  plan: shapes - ADR-0124, spec 143 and the contract fixture (#287)
+- python `4bad34f9`  request: read a JSON body too deep for the parser as malformed JSON (#450; found by SHP-15, a pre-existing drop/500 on every JSON route)
+- python `5aef83df`  shapes: read outside data against a declared shape, on a route and in Swagger (#450)
+- python `c3bab4b8`  validator: align integer to the shapes conversion table (#450)
 
-## Status: Ready - decisions taken 2026-12-30
+## Status: In Progress - fixture and Python reference up for review; PHP, Ruby and Node.js next
