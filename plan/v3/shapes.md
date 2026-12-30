@@ -77,7 +77,7 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 - [x] ADR: shapes are declared, optional per route, and never read from type hints (ADR-0124, Proposed)
 - [x] Spec `specs/143-shapes.md`, AC-1 to AC-13 each tied to fixture cases (gated by `audit-spec-coverage.py`)
 - [x] Contract fixture `shapes_contract.json`, with the conversion table - before any code (6 invariants, 24 cases, all owed until four suites exist)
-- [ ] Python, the reference: `Shape.read`, then the route, then Swagger (tina4-python#450 open: every fixture case green, AC-1 recorded on v3 and replayed byte for byte)
+- [ ] Python, the reference: `Shape.read`, then the route, then Swagger (tina4-python#450 open, CI green at 6a44e303 with 0 skips: every fixture case green, AC-1 recorded on v3 and replayed byte for byte, 40/40 mutations killed)
 - [ ] PHP, Ruby and Node.js, each against the same fixture
 - [ ] `Validator.integer` aligned to the conversion table in all four, with a CHANGELOG Upgrading entry
 - [ ] Docs: one page per framework, and the developer skills
@@ -109,5 +109,8 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 - python `4bad34f9`  request: read a JSON body too deep for the parser as malformed JSON (#450; found by SHP-15, a pre-existing drop/500 on every JSON route)
 - python `5aef83df`  shapes: read outside data against a declared shape, on a route and in Swagger (#450)
 - python `c3bab4b8`  validator: align integer to the shapes conversion table (#450)
+- python `c83ed6cf`  tests: give each shapes route its own handler and cover @accepts below @post (#450; closed two mutation survivors)
+- python `5521a571`  shapes: split the converters so the metrics gate passes (#450)
+- python `6a44e303`  tests: run the conversion table straight through the converters (#450; CI green at this head, 0 failed, 0 skipped)
 
 ## Status: In Progress - fixture and Python reference up for review; PHP, Ruby and Node.js next
