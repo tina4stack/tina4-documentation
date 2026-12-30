@@ -50,13 +50,13 @@ Outside a route, `OrderIn.read(data)` returns the clean data or raises with ever
 
 **The same everywhere**
 
-- **AC-10** - given any row of the conversion table for a whole number, a number, a yes/no, a date or text, when all four read it, then all four give the same answer; a length counts characters. Cases: SHP-16, SHP-17, SHP-18, SHP-19, SHP-20, SHP-21, SHP-25
+- **AC-10** - given any row of the conversion table for a whole number, a number, a yes/no, a date or text, when all four read it, then all four give the same answer; a length counts characters, and a pattern matches the whole text. Cases: SHP-16, SHP-17, SHP-18, SHP-19, SHP-20, SHP-21, SHP-25, SHP-28
 - **AC-11** - given a problem the `Validator` has words for, then the shape uses the same words, so a client sees one language. Cases: SHP-22
 
 **In a route**
 
 - **AC-12** - given bad data on a route with a shape, then the handler isn't called and the answer is the existing error envelope, `VALIDATION_FAILED`, 400, with the list of problems added under `errors`. Cases: SHP-23
-- **AC-13** - given a route with a shape, then Swagger shows that shape as the request body with nothing more written. Cases: SHP-24
+- **AC-13** - given a route with a shape, then Swagger shows that shape as the request body with nothing more written, a pattern published anchored as `^(?:pattern)$`. Cases: SHP-24, SHP-28
 
 ## The rules the fixture pins
 

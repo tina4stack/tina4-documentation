@@ -154,7 +154,7 @@ For foreign keys, use `"integer"`. There is no separate foreign key type -- the 
 | `max` | `number` | Maximum numeric value |
 | `choices` | array | Allowed values |
 | `autoIncrement` | `boolean` | Auto-incrementing integer |
-| `pattern` | `string` | Regex pattern the value must match |
+| `pattern` | `string` | Regex the whole value must match, start to end (`".*abc.*"` to allow a match anywhere) |
 
 ### Field Mapping
 

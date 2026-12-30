@@ -76,7 +76,7 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 ## Scope
 - [x] ADR: shapes are declared, optional per route, and never read from type hints (ADR-0124, Proposed)
 - [x] Spec `specs/143-shapes.md`, AC-1 to AC-13 each tied to fixture cases (gated by `audit-spec-coverage.py`)
-- [x] Contract fixture `shapes_contract.json`, with the conversion table - before any code (6 invariants, 24 cases, all owed until four suites exist)
+- [x] Contract fixture `shapes_contract.json`, with the conversion table - before any code (6 invariants, 28 cases, all owed until four suites exist)
 - [ ] Python, the reference: `Shape.read`, then the route, then Swagger (tina4-python#450 open, CI green at 6a44e303 with 0 skips: every fixture case green, AC-1 recorded on v3 and replayed byte for byte, 40/40 mutations killed)
 - [ ] PHP, Ruby and Node.js, each against the same fixture
 - [ ] `Validator.integer` aligned to the conversion table in all four, with a CHANGELOG Upgrading entry
@@ -105,6 +105,7 @@ Shapes start from AC-10's table, so they agree from the first day. Aligning `Val
 5. **Order:** after 3.13.174 ships the security fixes; the ADR and the fixture first, Python as the reference, then PHP, Ruby and Node.js against the same fixture. `ListField` and the nested-shape field live in the shapes module, not the ORM (the non-goals keep the ORM unchanged).
 6. **Yes/no takes `"on"`** as true, the text a ticked HTML checkbox with no value sends. `"off"`, `"yes"` and `"no"` stay refused (SHP-18, SHP-25).
 7. **Empty text from a form is a field left out** on a whole-number, number or date field: its default or null, and "is required" when it's required (SHP-26, SHP-27). Shapes only: `Validator.integer` still refuses `""`.
+8. **A pattern matches the whole text,** from the first character to the last, in a shape, in the `Validator`'s regex rule and in an ORM field's pattern, in all four (SHP-28). Measured before: Python matched from the start only (`re.match`), PHP, Ruby and Node anywhere. The Validator and ORM change ships first, on its own PRs (python#452, php#512, ruby#286, nodejs#330), with a CHANGELOG Upgrading entry: `.*abc.*` keeps a partial match.
 
 ## Commits
 - docs `7b0ad31c`  plan: shapes - ADR-0124, spec 143 and the contract fixture (#287)
